@@ -22,6 +22,7 @@ export {
   type ClaimCandidate,
   type ClaimEvidenceRecord,
   type ClaimExtractionResult,
+  type ClaimLinkCandidate,
   type ClaimRejectionReason,
   type ClaimStatus,
   type ClaimSyncSummary,
@@ -62,8 +63,22 @@ export {
 } from "@/lib/claims/sync";
 
 export {
+  BELIEF_CLAIM_TYPES,
+  CLOSING_RULE,
+  DORMANT_AFTER_DAYS,
+  deriveBeliefState,
+  deriveBeliefStates,
+  evaluateClosing,
+  isBeliefClaimType,
+  type BeliefState,
+  type BeliefStateName,
+} from "@/lib/claims/belief-state";
+
+export {
+  listBeliefStates,
   listClaimEvidence,
   listUserClaims,
+  raiseBeliefChecks,
   refreshInferences,
   toUserClaim,
 } from "@/lib/claims/queries";

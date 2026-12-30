@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import { NextResponse, after } from "next/server";
-import { refreshInferences, syncMessageClaims } from "@/lib/claims";
+import { raiseBeliefChecks, refreshInferences, syncMessageClaims } from "@/lib/claims";
 import { attachConceptAttribution } from "@/lib/concepts";
 import { refreshKnowledgeStates } from "@/lib/knowledge";
 import { refreshNotices } from "@/lib/notices";
@@ -119,6 +119,7 @@ export async function POST(request: Request) {
       if (result.claimsCreated > 0 || result.claimsReinforced > 0) {
         await refreshInferences(supabase);
         await refreshNotices(supabase);
+        await raiseBeliefChecks(supabase, result.doubtedClaimIds);
       }
     } catch (error) {
       console.error("[ASK] claim extraction failed", error);

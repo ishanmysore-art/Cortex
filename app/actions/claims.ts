@@ -52,3 +52,42 @@ export async function retractClaim(id: string) {
 export async function restoreClaim(id: string) {
   return setClaimStatus(id, "active");
 }
+
+/**
+ * Records the user's word that a belief ended or still holds.
+ *
+ * Unlike retracting, this does not say Cortex was wrong to hold it, and it
+ * changes nothing on the claim itself.
+ */
+async function confirmState(id: string, state: "ended" | "still_holds") {
+  if (!isUuid(id)) return { error: "Invalid claim." };
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Not authenticated." };
+
+  const { data, error } = await supabase.rpc("confirm_claim_state", {
+    target_claim_id: id,
+    new_state: state,
+  });
+  if (error) {
+    console.error("Failed to confirm claim state", error);
+    return { error: "Unable to record that." };
+  }
+  if ((data as { updated?: number } | null)?.updated === 0) {
+    return { error: "Claim not found." };
+  }
+
+  revalidatePath("/dashboard/model");
+  return { success: true };
+}
+
+export async function endClaim(id: string) {
+  return confirmState(id, "ended");
+}
+
+export async function reaffirmClaim(id: string) {
+  return confirmState(id, "still_holds");
+}

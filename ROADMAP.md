@@ -227,6 +227,22 @@ content; autonomous surfacing.
 notification); a knowledge-gap detector, which would be the mastery inference M4
 ruled out; contradiction detection, which needs semantic comparison M5 could not do.
 
+### Belief states — contested, dormant, closed
+- `claim_links`: supports / casts_doubt_on / contradicts between claims, each with
+  the user's words. Doubt never edits, closes, or deletes the older claim.
+- State is derived on read by `lib/claims/belief-state.ts`, never stored. The
+  closing rule is one pure function, `evaluateClosing`.
+- `claim_evidence.true_from` / `true_to` / `true_time_text`: when something was
+  true, kept apart from when it was said. Unknown stays unknown.
+- One neutral question per contested belief, as a notice on `/dashboard/model`.
+
+- `scripts/backfill-claim-links.ts` links what was said before this shipped
+  (dry run by default). `scripts/eval-claim-links.ts` measures the live model on
+  made-up messages; rerun it after changing a claim prompt or model.
+
+**Accepted limitation:** thresholds are judgement calls, not fitted to data. A test
+checks that the specified outcomes hold across a range of values.
+
 ### V2 Milestone 7 — Intervention ledger (next)
 Record what Cortex did and what measurably followed. Recording only — no policy
 learning until there is enough data to analyse.

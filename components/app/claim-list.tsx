@@ -2,7 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { Archive, RotateCcw, Undo2 } from "lucide-react";
-import { archiveClaim, restoreClaim, retractClaim } from "@/app/actions/claims";
+import {
+  archiveClaim,
+  endClaim,
+  reaffirmClaim,
+  restoreClaim,
+  retractClaim,
+} from "@/app/actions/claims";
 import { Button } from "@/components/ui/button";
 
 type Evidence = {
@@ -23,6 +29,8 @@ export type ClaimListItem = {
   lastStatedAt: string;
   evidenceCount: number;
   evidence: Evidence[];
+  /** Derived on read. Absent when the claim is not a belief or it is unknown. */
+  belief?: { state: string; closedAt: string | null; closeReason: string | null };
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -37,6 +45,22 @@ const TYPE_LABELS: Record<string, string> = {
   sustained_interest: "Recurring theme",
 };
 
+const CLOSE_REASONS: Record<string, string> = {
+  user_confirmed: "you said it ended",
+  negation_with_action: "you said so and acted on it",
+  specific_goal_negated: "you said you are not doing it",
+  repeated_negation: "you said so on several separate occasions",
+};
+
+function beliefLabel(belief: NonNullable<ClaimListItem["belief"]>) {
+  if (belief.state === "contested") return " · You have since cast doubt on this";
+  if (belief.state === "dormant") return " · Not mentioned recently";
+  if (belief.state === "closed" && belief.closedAt && belief.closeReason) {
+    return ` · Ended ${formatDate(belief.closedAt)}: ${CLOSE_REASONS[belief.closeReason]}`;
+  }
+  return "";
+}
+
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString(undefined, {
     year: "numeric",
@@ -50,6 +74,7 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
   const [error, setError] = useState<string | null>(null);
   const isClosed = claim.status !== "active";
   const isInferred = claim.assertedBy === "cortex";
+  const hasEnded = !isClosed && claim.belief?.state === "closed";
 
   function run(action: (id: string) => Promise<{ error?: string } | { success: true }>) {
     setError(null);
@@ -80,6 +105,7 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
             {isInferred ? "From statements since " : "Stated "}
             {formatDate(claim.firstStatedAt)}
             {!isInferred && claim.evidenceCount > 1 && ` · Said ${claim.evidenceCount} times`}
+            {!isClosed && claim.belief && beliefLabel(claim.belief)}
             {isClosed && ` · ${claim.status === "unsupported" ? "no longer enough evidence" : claim.status}`}
           </p>
         </div>
@@ -89,8 +115,17 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
             <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(restoreClaim)}>
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore
             </Button>
+          ) : hasEnded ? (
+            <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(reaffirmClaim)}>
+              <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reopen
+            </Button>
           ) : (
             <>
+              {claim.belief && (
+                <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(endClaim)}>
+                  This ended
+                </Button>
+              )}
               <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(archiveClaim)}>
                 <Archive className="mr-1.5 h-3.5 w-3.5" /> Archive
               </Button>

@@ -229,6 +229,13 @@ export type ObservationPayloads = {
   /** The user brought a closed claim back. */
   claim_restored: { claimType: string; canonicalKey: string };
   /**
+   * The user said a belief was true and has ended. Not a rejection: Cortex was
+   * right to hold it, and it may come back.
+   */
+  claim_ended: { claimType: string; canonicalKey: string };
+  /** The user said a belief still holds. */
+  claim_reaffirmed: { claimType: string; canonicalKey: string };
+  /**
    * A notice was actually shown to the user.
    *
    * Deliberately separate from detection: a notice can sit detected for days
@@ -366,6 +373,18 @@ export const OBSERVATION_EVENTS: {
     actor: "user",
     sourceType: "claim",
     describes: "The user brought a closed claim back.",
+  },
+  claim_ended: {
+    category: "explicit_signal",
+    actor: "user",
+    sourceType: "claim",
+    describes: "The user said a belief they held has ended.",
+  },
+  claim_reaffirmed: {
+    category: "explicit_signal",
+    actor: "user",
+    sourceType: "claim",
+    describes: "The user said a belief still holds.",
   },
   notice_surfaced: {
     category: "interaction",

@@ -17,6 +17,8 @@ export {
   type NoticeResponse,
 } from "@/lib/notices/types";
 
+export { beliefQuestion } from "@/lib/notices/question";
+
 export {
   listNotices,
   markNoticesSurfaced,

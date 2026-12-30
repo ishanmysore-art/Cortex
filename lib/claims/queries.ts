@@ -1,4 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  BELIEF_CLAIM_TYPES,
+  CONFIRMATION_EVENTS,
+  deriveBeliefStates,
+  type BeliefState,
+  type ConfirmationRow,
+  type EvidenceRow,
+  type LinkRow,
+} from "@/lib/claims/belief-state";
+import type { PriorBelief } from "@/lib/claims/linker";
 import type {
   ClaimEvidenceRecord,
   ClaimStatus,
@@ -98,4 +108,128 @@ export async function refreshInferences(supabase: SupabaseClient) {
     return { ok: false, error: error.message };
   }
   return { ok: true };
+}
+
+const PAGE_SIZE = 1_000;
+
+/**
+ * Reads every row of a query. PostgREST silently caps a response, and a state
+ * derived from part of the evidence would be wrong without looking wrong.
+ */
+export async function fetchAll<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + PAGE_SIZE - 1);
+    if (error) throw new Error(error.message);
+    const batch = (data ?? []) as T[];
+    rows.push(...batch);
+    if (batch.length === 0) return rows;
+  }
+}
+
+/**
+ * Derives the state of each of the signed-in user's beliefs. RLS scopes every
+ * read. On failure returns null rather than a guess.
+ */
+export async function listBeliefStates(
+  supabase: SupabaseClient,
+  asOf: string = new Date().toISOString(),
+): Promise<Map<string, BeliefState> | null> {
+  try {
+    const [claims, evidence, links, confirmations] = await Promise.all([
+      fetchAll<{ id: string; claim_type: ClaimType; status: string; statement: string }>((from, to) =>
+        supabase.from("user_claims").select("id, claim_type, status, statement").order("id").range(from, to),
+      ),
+      fetchAll<EvidenceRow>((from, to) =>
+        supabase
+          .from("claim_evidence")
+          .select("claim_id, observation_id, occurred_at, true_time_text, observations(context)")
+          .order("id")
+          .range(from, to),
+      ),
+      fetchAll<LinkRow>((from, to) =>
+        supabase
+          .from("claim_links")
+          .select(
+            "from_claim_id, to_claim_id, relation, observation_id, occurred_at, excerpt, action_excerpt, observations(context)",
+          )
+          .order("id")
+          .range(from, to),
+      ),
+      fetchAll<ConfirmationRow>((from, to) =>
+        supabase
+          .from("observations")
+          .select("source_id, event_type, occurred_at")
+          .in("event_type", Object.keys(CONFIRMATION_EVENTS))
+          .order("id")
+          .range(from, to),
+      ),
+    ]);
+    return deriveBeliefStates(
+      {
+        claims: claims.map((row) => ({
+          id: row.id,
+          claimType: row.claim_type,
+          status: row.status,
+          statement: row.statement,
+        })),
+        evidence,
+        links,
+        confirmations,
+      },
+      asOf,
+    );
+  } catch (error) {
+    console.error("[claims] belief state failed:", error);
+    return null;
+  }
+}
+
+/**
+ * Beliefs a new statement could bear on, most recently stated first. Statements
+ * that exist to doubt another are evidence, not beliefs, so they are left out.
+ */
+export async function listPriorBeliefs(supabase: SupabaseClient): Promise<PriorBelief[]> {
+  const doubting = await fetchAll<{ from_claim_id: string }>((from, to) =>
+    supabase
+      .from("claim_links")
+      .select("from_claim_id")
+      .neq("relation", "supports")
+      .order("id")
+      .range(from, to),
+  );
+  const excluded = new Set(doubting.map((row) => row.from_claim_id));
+  const claims = await fetchAll<{ id: string; claim_type: ClaimType; statement: string }>((from, to) =>
+    supabase
+      .from("user_claims")
+      .select("id, claim_type, statement")
+      .in("claim_type", [...BELIEF_CLAIM_TYPES])
+      .eq("status", "active")
+      .order("last_stated_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  return claims
+    .filter((row) => !excluded.has(row.id))
+    .map((row) => ({ id: row.id, claimType: row.claim_type, statement: row.statement }));
+}
+
+/**
+ * Asks about newly doubted beliefs that are contested. The database allows one
+ * question per belief until it has closed and reopened.
+ */
+export async function raiseBeliefChecks(supabase: SupabaseClient, claimIds: string[]) {
+  if (claimIds.length === 0) return;
+  const states = await listBeliefStates(supabase);
+  for (const id of claimIds) {
+    const belief = states?.get(id);
+    if (belief?.state !== "contested") continue;
+    const { error } = await supabase.rpc("raise_belief_check", {
+      target_claim_id: id,
+      episode: belief.reopenCount,
+    });
+    if (error) console.error("[claims] belief check failed:", error.message);
+  }
 }

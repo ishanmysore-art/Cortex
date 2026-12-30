@@ -89,6 +89,19 @@ export type RawClaimCandidate = {
   claimType: string;
   statement: string;
   excerpt: string;
+  /** When it was true, in the user's words ("since summer"). Null if unstated. */
+  trueTimeText?: string | null;
+};
+
+/** A checked link from a new statement to a belief stated earlier. */
+export type ClaimLinkCandidate = {
+  targetClaimId: string;
+  relation: "supports" | "casts_doubt_on" | "contradicts";
+  excerpt: string;
+  charStart: number;
+  charEnd: number;
+  /** The user's words for something they had already done about it. */
+  actionExcerpt?: string;
 };
 
 /** A candidate that has been located in the user's own words and accepted. */
@@ -101,6 +114,11 @@ export type ClaimCandidate = {
   charEnd: number;
   embedding?: number[];
   embeddingModel?: string;
+  /** When it was true, as opposed to when it was said. Absent when unstated. */
+  trueTimeText?: string;
+  trueFrom?: string;
+  trueTo?: string;
+  links?: ClaimLinkCandidate[];
 };
 
 export type ClaimRejectionReason =
@@ -124,6 +142,7 @@ export type ClaimSyncSummary = {
   claimsCreated: number;
   claimsReinforced: number;
   evidenceWritten: number;
+  linksWritten: number;
 };
 
 /** A claim as read back for display. */
