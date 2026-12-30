@@ -3,12 +3,13 @@
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 
-/** Asks before something that cannot be undone. Escape and Keep both decline. */
+/** Asks before something large, or that cannot be undone. Escape and the first button decline. */
 export function ConfirmDialog({
   title,
   description,
   confirmLabel,
   cancelLabel = "Keep it",
+  variant = "danger",
   onConfirm,
   onClose,
 }: {
@@ -16,6 +17,7 @@ export function ConfirmDialog({
   description: string;
   confirmLabel: string;
   cancelLabel?: string;
+  variant?: "danger" | "primary";
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -37,7 +39,7 @@ export function ConfirmDialog({
       <div className="mt-6 flex justify-end gap-2">
         <Button variant="ghost" autoFocus onClick={() => ref.current?.close()}>{cancelLabel}</Button>
         <Button
-          variant="danger"
+          variant={variant}
           onClick={() => {
             onConfirm();
             ref.current?.close();

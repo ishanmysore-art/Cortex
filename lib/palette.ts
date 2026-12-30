@@ -1,7 +1,7 @@
 export type PaletteItem = {
   id: string;
   label: string;
-  kind: "page" | "question" | "idea" | "document";
+  kind: "page" | "question" | "idea" | "document" | "folder";
   href: string;
 };
 

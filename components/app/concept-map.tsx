@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConceptGraph } from "@/lib/concepts/graph";
 import { cn } from "@/lib/utils";
-import { layoutGraph } from "@/lib/viz/graph-layout";
+import { fitGraph, layoutGraph } from "@/lib/viz/graph-layout";
 
 const PULSE_MS = 1100;
 const ENTER_MS = 900;
@@ -25,11 +25,13 @@ export function ConceptMap({
   graph,
   selected,
   onSelect,
+  label = "Your ideas",
   className,
 }: {
   graph: ConceptGraph;
   selected?: string | null;
   onSelect?: (id: string | null) => void;
+  label?: string;
   className?: string;
 }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -41,20 +43,16 @@ export function ConceptMap({
   const active = hovered ?? selected ?? null;
 
   const { nodes, edges } = useMemo(() => {
-    // A small map shows the best-connected ideas rather than a crush of all.
-    const room = Math.max(6, Math.floor((size.width * size.height) / 13_000));
-    const degree = new Map<string, number>();
-    for (const edge of graph.edges) {
-      degree.set(edge.a, (degree.get(edge.a) ?? 0) + 1);
-      degree.set(edge.b, (degree.get(edge.b) ?? 0) + 1);
-    }
-    const kept = [...graph.nodes]
-      .sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0))
-      .slice(0, room);
+    const kept = fitGraph(graph.nodes, graph.edges, size);
     const ids = new Set(kept.map((node) => node.id));
     return { nodes: kept, edges: graph.edges.filter((edge) => ids.has(edge.a) && ids.has(edge.b)) };
   }, [graph, size]);
-  const placed = useMemo(() => (size.width ? layoutGraph(nodes, edges, size) : []), [nodes, edges, size]);
+  const isTrimmed = nodes.filter((node) => node.kind).length < graph.nodes.filter((node) => node.kind).length;
+  const placed = useMemo(
+    // Leaves a line at the bottom to say so when some documents are not shown.
+    () => (size.width ? layoutGraph(nodes, edges, { ...size, height: size.height - (isTrimmed ? 26 : 0) }) : []),
+    [nodes, edges, size, isTrimmed],
+  );
 
   const near = useMemo(() => {
     if (!active) return null;
@@ -93,10 +91,10 @@ export function ConceptMap({
     surface.width = size.width * scale;
     surface.height = size.height * scale;
 
-    let colours = { line: "", signal: "" };
+    let colours = { line: "", signal: "", inferred: "" };
     const readColours = () => {
       const style = getComputedStyle(surface);
-      colours = { line: style.getPropertyValue("--control"), signal: style.getPropertyValue("--source") };
+      colours = { line: style.getPropertyValue("--control"), signal: style.getPropertyValue("--source"), inferred: style.getPropertyValue("--cortex") };
     };
     readColours();
 
@@ -133,7 +131,10 @@ export function ConceptMap({
         const b = position.get(edge.b)!;
         const lit = focus.current === edge.a || focus.current === edge.b;
         context!.globalAlpha = appear * (focus.current ? (lit ? 0.95 : 0.12) : 0.42);
-        context!.strokeStyle = lit ? colours.signal : colours.line;
+        const isInferred = edge.kind === "connection";
+        if (isInferred && !focus.current) context!.globalAlpha = appear * 0.75;
+        context!.strokeStyle = isInferred ? colours.inferred : lit ? colours.signal : colours.line;
+        context!.setLineDash(isInferred ? [5, 5] : []);
         context!.lineWidth = Math.min(0.8 + edge.weight * 0.35, 3);
         context!.beginPath();
         context!.moveTo(a.x, a.y);
@@ -203,16 +204,19 @@ export function ConceptMap({
     };
   }, [placed, edges, size]);
 
+  const documentCount = graph.nodes.filter((node) => node.kind === "document").length;
+  const shownDocuments = nodes.filter((node) => node.kind === "document").length;
   const boxes = new Map(placed.map((item) => [item.id, item]));
 
   return (
     <div ref={frame} className={cn("relative overflow-hidden", className)}>
       <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
-      <ul aria-label="Your ideas">
+      <ul aria-label={label}>
         {nodes.map((node) => {
           const box = boxes.get(node.id);
           if (!box) return null;
-          const dot = Math.min(9 + node.documents * 3, 22);
+          const isDocument = node.kind === "document";
+          const dot = isDocument ? 15 : Math.min(9 + node.documents * 3, 22);
           return (
             <li key={node.id}>
               <button
@@ -231,25 +235,34 @@ export function ConceptMap({
                 className={cn(
                   "group absolute left-0 top-0 flex flex-col items-center rounded-xl text-[13px] leading-[17px] transition-[opacity,color] duration-200",
                   near && !near.has(node.id) ? "opacity-30" : "opacity-100",
-                  active === node.id ? "font-medium text-foreground" : "text-foreground/85",
+                  active === node.id ? "z-10 font-medium text-foreground" : "text-foreground/85",
                 )}
               >
                 <span className="grid h-8 w-8 shrink-0 place-items-center">
                   <span
                     style={{ width: dot, height: dot }}
                     className={cn(
-                      "rounded-full border-2 border-source transition-[background,scale] duration-200 ease-(--ease-spring) group-hover:scale-125",
-                      active === node.id || node.answers > 0 ? "bg-source" : "bg-background",
+                      isDocument ? "rounded-[4px]" : "rounded-full",
+                      "border-2 border-source transition-[background,scale] duration-200 ease-(--ease-spring) group-hover:scale-125",
+                      active === node.id || isDocument || node.answers > 0 ? "bg-source" : "bg-background",
                       active === node.id && "scale-125",
                     )}
                   />
                 </span>
-                <span className="-mt-1 rounded bg-background px-1 text-center text-balance">{node.label}</span>
+                <span className={cn("-mt-1 rounded bg-background px-1 text-center text-balance", isDocument && "font-medium text-foreground", node.isCompact && "pointer-events-none w-max max-w-48", node.isCompact && active !== node.id && "sr-only")}>
+                  {isDocument && <span className="sr-only">Document: </span>}
+                  {node.label}
+                </span>
               </button>
             </li>
           );
         })}
       </ul>
+      {size.width > 0 && isTrimmed && (
+        <p className="absolute bottom-1 left-4 bg-background px-1 text-xs text-muted-foreground sm:left-8">
+          The {shownDocuments} best connected of {documentCount} documents
+        </p>
+      )}
     </div>
   );
 }

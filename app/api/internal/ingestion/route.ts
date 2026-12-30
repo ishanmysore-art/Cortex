@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { synthesizeWaitingFolders } from "@/lib/folders/worker";
 import { processQueuedIngestionJobs } from "@/lib/ingestion/processor";
 
 export const runtime = "nodejs";
@@ -32,6 +33,7 @@ async function runWorker(request: Request) {
     // `processQueuedIngestionJobs` reclaims abandoned jobs before claiming new
     // ones, so this scheduled call is also the ingestion recovery cycle.
     const results = await processQueuedIngestionJobs(`next:${process.env.VERCEL_REGION ?? "local"}`);
+    if (results.length === 0) await synthesizeWaitingFolders();
     return NextResponse.json({ processed: results.length, results });
   } catch (error) {
     console.error("Ingestion worker failed", error);

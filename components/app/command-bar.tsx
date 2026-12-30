@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CircleDot, FileText, MessageCircle, Search } from "lucide-react";
+import { ArrowRight, CircleDot, FileText, Folder, MessageCircle, Search } from "lucide-react";
 import { listPaletteItems } from "@/app/actions/palette";
 import { handOffQuestion } from "@/lib/ask-handoff";
 import { filterPalette, type PaletteItem } from "@/lib/palette";
@@ -12,6 +12,7 @@ const KINDS = {
   page: { icon: ArrowRight, hint: "Go to" },
   question: { icon: MessageCircle, hint: "Past question" },
   idea: { icon: CircleDot, hint: "Idea" },
+  folder: { icon: Folder, hint: "Folder" },
   document: { icon: FileText, hint: "Document" },
 } as const;
 

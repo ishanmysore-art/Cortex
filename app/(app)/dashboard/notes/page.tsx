@@ -1,54 +1,49 @@
-import { Library, type LibraryDocument } from "@/components/app/library";
+import type { LibraryDocument } from "@/components/app/document-row";
+import { Library } from "@/components/app/library";
 import { Page } from "@/components/app/page";
+import { loadDocumentConcepts } from "@/lib/concepts/by-document";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Notes | Cortex" };
 
-/** Ideas shown per document. Enough to recognise the material, not a graph view. */
-const CONCEPTS_PER_DOCUMENT = 6;
+type FolderRow = { id: string; name: string; status: string; documents: Array<{ status: string }> };
+
+function describeFolder({ status, documents }: FolderRow) {
+  const count = `${documents.length} ${documents.length === 1 ? "document" : "documents"}`;
+  const read = documents.filter((document) => document.status === "ready" || document.status === "failed").length;
+  if (status === "ready" || status === "failed") return count;
+  if (read < documents.length) return `${count}, ${read} read so far`;
+  if (status === "waiting" || status === "working") return `${count}, finding how they connect`;
+  if (status === "adding") return `${count}, still being added`;
+  return count;
+}
 
 export default async function NotesPage() {
   const supabase = await createClient();
-  const { data: documents } = await supabase
-    .from("documents")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  // `document_concepts` is a security_invoker view, so RLS on the underlying
-  // tables scopes this to the signed-in user.
-  const { data: conceptRows } = await supabase
-    .from("document_concepts")
-    .select("document_id, concept_id, label, mention_count")
-    .order("mention_count", { ascending: false })
-    .limit(400);
-
-  const conceptsByDocument: Record<
-    string,
-    Array<{ id: string; label: string; mentionCount: number }>
-  > = {};
-  for (const row of conceptRows ?? []) {
-    const documentId = row.document_id as string;
-    const existing = conceptsByDocument[documentId] ?? [];
-    if (existing.length >= CONCEPTS_PER_DOCUMENT) continue;
-    existing.push({
-      id: row.concept_id as string,
-      label: row.label as string,
-      mentionCount: row.mention_count as number,
-    });
-    conceptsByDocument[documentId] = existing;
-  }
+  const [{ data: documentRows }, { data: folderRows }] = await Promise.all([
+    // Documents in a folder are listed there.
+    supabase
+      .from("documents")
+      .select("id, title, file_type, status, created_at, extraction_error")
+      .is("folder_id", null)
+      .order("created_at", { ascending: false }),
+    supabase.from("folders").select("id, name, status, documents(status)").order("created_at", { ascending: false }),
+  ]);
+  const documents = (documentRows ?? []) as Array<Omit<LibraryDocument, "concepts">>;
+  const concepts = await loadDocumentConcepts(supabase, documents.map((document) => document.id));
 
   return (
     <Page>
       <Library
-        documents={((documents ?? []) as Array<Omit<LibraryDocument, "concepts">>).map((doc) => ({
-          id: doc.id,
-          title: doc.title,
-          file_type: doc.file_type,
-          status: doc.status,
-          created_at: doc.created_at,
-          extraction_error: doc.extraction_error,
-          concepts: conceptsByDocument[doc.id] ?? [],
+        documents={documents.map((document) => ({ ...document, concepts: concepts[document.id] ?? [] }))}
+        folders={((folderRows ?? []) as FolderRow[]).map((folder) => ({
+          id: folder.id,
+          name: folder.name,
+          detail: describeFolder(folder),
+          isUnfinished:
+            folder.status === "waiting" ||
+            folder.status === "working" ||
+            (folder.status === "adding" && folder.documents.some((document) => document.status !== "ready")),
         }))}
       />
     </Page>

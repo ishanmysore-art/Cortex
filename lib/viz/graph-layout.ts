@@ -1,4 +1,15 @@
-export type LayoutNode = { id: string; label: string };
+export type LayoutNode = {
+  id: string;
+  label: string;
+  /** Drawn without its label, so it needs room only for its mark. */
+  isCompact?: boolean;
+};
+
+/** A mark on its own, big enough to point at. */
+const COMPACT_BOX = { w: 32, h: 32 };
+/** Rough space each kind needs to stay readable, in square pixels. */
+const LABELLED_AREA = 13_000;
+const COMPACT_AREA = 2_600;
 export type LayoutEdge = { a: string; b: string; weight: number };
 /** Centre and size of the box each idea occupies, label included. */
 export type Placed = { id: string; x: number; y: number; w: number; h: number };
@@ -7,6 +18,34 @@ const CHAR_WIDTH = 7.4;
 const LINE_HEIGHT = 17;
 const MAX_LABEL_WIDTH = 132;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+/**
+ * What there is room to show: the best-connected, rather than a crush of all.
+ *
+ * Where documents would fill the map by themselves they lose their labels, so
+ * the ideas that join them still fit.
+ */
+export function fitGraph<T extends { id: string; label: string; kind?: "document" }>(
+  nodes: T[],
+  edges: LayoutEdge[],
+  { width, height }: { width: number; height: number },
+): Array<T & LayoutNode> {
+  const area = width * height;
+  const degree = new Map<string, number>();
+  for (const edge of edges) {
+    degree.set(edge.a, (degree.get(edge.a) ?? 0) + 1);
+    degree.set(edge.b, (degree.get(edge.b) ?? 0) + 1);
+  }
+  const ranked = [...nodes].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0));
+  const documents = ranked.filter((node) => node.kind === "document");
+  const ideas = ranked.filter((node) => node.kind !== "document");
+  const room = Math.max(6, Math.floor(area / LABELLED_AREA));
+  if (documents.length <= room / 2) return [...documents, ...ideas].slice(0, room);
+  return [
+    ...ideas.slice(0, Math.max(6, Math.floor(room / 2))),
+    ...documents.slice(0, Math.max(6, Math.floor(area / 2 / COMPACT_AREA))).map((node) => ({ ...node, isCompact: true })),
+  ];
+}
 
 function labelBox(label: string) {
   const longestWord = Math.max(...label.split(" ").map((word) => word.length)) * CHAR_WIDTH;
@@ -32,7 +71,7 @@ export function layoutGraph(
       id: node.id,
       x: width * (0.5 + radius * Math.cos(n * GOLDEN_ANGLE)),
       y: height * (0.5 + radius * Math.sin(n * GOLDEN_ANGLE)),
-      ...labelBox(node.label),
+      ...(node.isCompact ? COMPACT_BOX : labelBox(node.label)),
     };
   });
   const index = new Map(placed.map((item, n) => [item.id, n]));
