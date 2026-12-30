@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunkTextWithMetadata } from "@/lib/documents/chunker";
 import { loadConceptSourceChunks, syncDocumentConcepts } from "@/lib/concepts/sync";
 import { extractDocumentFromFile } from "@/lib/documents/parsers";
+import { requestSynthesis, storeDocumentDigest } from "@/lib/folders/worker";
 import { recordObservation } from "@/lib/observations";
 import openai from "@/lib/openai/client";
 import { recordAiUsage } from "@/lib/observability";
@@ -35,7 +36,7 @@ export async function processClaimedIngestionJob(job: IngestionJob) {
   try {
     const { data: document, error: documentError } = await supabase
       .from("documents")
-      .select("id, user_id, title, file_path, mime_type")
+      .select("id, user_id, title, file_path, mime_type, folder_id")
       .eq("id", job.document_id)
       .eq("user_id", job.user_id)
       .single();
@@ -128,12 +129,19 @@ export async function processClaimedIngestionJob(job: IngestionJob) {
     // still protects it. It is deliberately non-fatal: search and Ask depend on
     // chunks and embeddings, not on the concept graph, so a concept failure
     // must never keep a document out of the knowledge base.
-    await runConceptStage(supabase, {
-      userId: document.user_id,
-      documentId: document.id,
-      documentTitle: document.title,
-      jobId: job.id,
-    });
+    await Promise.all([
+      runConceptStage(supabase, {
+        userId: document.user_id,
+        documentId: document.id,
+        documentTitle: document.title,
+        jobId: job.id,
+      }),
+      // Not fatal either: the folder's synthesis tries again for any missing.
+      document.folder_id &&
+        storeDocumentDigest(supabase, document).catch((error) =>
+          console.error("Digest failed", { documentId: document.id, reason: toSafeErrorMessage(error) }),
+        ),
+    ]);
 
     // Release the job before the document so that losing the fence leaves the
     // document untouched rather than half-updated by a worker that no longer
@@ -158,6 +166,7 @@ export async function processClaimedIngestionJob(job: IngestionJob) {
       })
       .eq("id", document.id);
     if (documentUpdateError) throw documentUpdateError;
+    if (document.folder_id) await requestSynthesis(supabase, document.folder_id);
 
     await recordAiUsage(supabase, {
       userId: document.user_id,

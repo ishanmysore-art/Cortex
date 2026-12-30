@@ -1,47 +1,76 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState, useTransition, ViewTransition } from "react";
+import { useEffect, useRef, useState, useTransition, ViewTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
-import { deleteDocument, uploadDocument } from "@/app/actions/documents";
+import { ArrowRight, FolderPlus, Plus } from "lucide-react";
+import { uploadDocument } from "@/app/actions/documents";
+import { createFolder } from "@/app/actions/folders";
+import { DocumentRow, type LibraryDocument } from "@/components/app/document-row";
+import { useKeepReading } from "@/components/app/use-keep-reading";
 import { Trace } from "@/components/brand/trace";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { droppedFolder, readFolder } from "@/lib/folders/read-drop";
+import { type FolderSelection, MAX_FOLDER_FILES, selectFolderFiles } from "@/lib/folders/select";
+import { isUploadingFolder, uploadFolder } from "@/lib/folders/uploader";
 import { cn } from "@/lib/utils";
 
-export type LibraryDocument = {
-  id: string;
-  title: string;
-  file_type: string;
-  status: string;
-  created_at: string;
-  extraction_error?: string | null;
-  concepts: Array<{ id: string; label: string; mentionCount: number }>;
-};
+export type LibraryFolder = { id: string; name: string; detail: string; isUnfinished: boolean };
 
-const TYPE_NAMES: Record<string, string> = { pdf: "PDF", markdown: "Markdown", text: "Text" };
-const REFRESH_MS = 3000;
-
-function formatDate(value: string) {
-  return new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+function describeSelection({ files, bytes, skipped }: FolderSelection<File>) {
+  const size = bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  const left = [
+    skipped.unsupported > 0 && `${skipped.unsupported} of a kind Cortex can't read`,
+    skipped.tooLarge > 0 && `${skipped.tooLarge} over 10 MB`,
+    skipped.empty > 0 && `${skipped.empty} empty`,
+  ].filter(Boolean);
+  return `Cortex will read ${files.length === 1 ? "1 document" : `all ${files.length} documents`} (${size}), then show what they say together and how they connect.${
+    left.length > 0 ? ` Leaving out ${left.join(", ")}.` : ""
+  }`;
 }
 
 /** The user's documents. A file can be dropped anywhere on the page. */
-export function Library({ documents }: { documents: LibraryDocument[] }) {
+export function Library({ documents, folders }: { documents: LibraryDocument[]; folders: LibraryFolder[] }) {
   const router = useRouter();
   const picker = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const folderPicker = useRef<HTMLInputElement>(null);
+  const [chosen, setChosen] = useState<FolderSelection<File> | null>(null);
   const isReading = documents.some((doc) => doc.status === "pending" || doc.status === "processing");
 
-  useEffect(() => {
-    if (!isReading) return;
-    const timer = setInterval(() => router.refresh(), REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [isReading, router]);
+  useKeepReading(isReading || folders.some((folder) => folder.isUnfinished));
+
+  function review(entries: Array<{ path: string; file: File }>) {
+    const selection = selectFolderFiles(entries);
+    if (isUploadingFolder()) setMessage({ text: "Another folder is still being added. Wait for it to finish first.", isError: true });
+    else if (selection.files.length === 0) {
+      setMessage({ text: `There is nothing in “${selection.name}” that Cortex can read. It reads PDF, Markdown and text files.`, isError: true });
+    } else if (selection.files.length > MAX_FOLDER_FILES) {
+      setMessage({
+        text: `“${selection.name}” has ${selection.files.length} documents, and a folder can hold ${MAX_FOLDER_FILES}. Try one of the folders inside it.`,
+        isError: true,
+      });
+    } else {
+      setMessage(null);
+      setChosen(selection);
+    }
+  }
+
+  function addFolder({ name, files }: FolderSelection<File>) {
+    startTransition(async () => {
+      const folder = await createFolder(name);
+      if ("error" in folder) {
+        setMessage({ text: folder.error, isError: true });
+        return;
+      }
+      void uploadFolder(folder.id, files);
+      router.push(`/dashboard/notes/${folder.id}`);
+    });
+  }
 
   function add(files: FileList | null) {
     if (!files?.length || isPending) return;
@@ -65,8 +94,10 @@ export function Library({ documents }: { documents: LibraryDocument[] }) {
 
   // On the window, so nobody has to aim. Files only: not dragged text or links.
   const addDropped = useRef(add);
+  const reviewDropped = useRef(review);
   useEffect(() => {
     addDropped.current = add;
+    reviewDropped.current = review;
   });
   useEffect(() => {
     let depth = 0;
@@ -87,7 +118,14 @@ export function Library({ documents }: { documents: LibraryDocument[] }) {
       event.preventDefault();
       depth = 0;
       setIsDragging(false);
-      addDropped.current(event.dataTransfer?.files ?? null);
+      const folder = droppedFolder(event.dataTransfer);
+      if (folder === null) addDropped.current(event.dataTransfer?.files ?? null);
+      else if (folder === "several") setMessage({ text: "Drop one folder at a time, on its own.", isError: true });
+      else {
+        readFolder(folder).then(reviewDropped.current, () =>
+          setMessage({ text: "This folder could not be opened.", isError: true }),
+        );
+      }
     };
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragleave", onLeave);
@@ -107,12 +145,29 @@ export function Library({ documents }: { documents: LibraryDocument[] }) {
         <div>
           <h1 className="font-display text-4xl font-semibold tracking-tight">Notes</h1>
           <p className="mt-2 max-w-prose text-pretty text-muted-foreground">
-            Everything Cortex can read and quote. Drop PDF, Markdown or text files anywhere on this page, up to 10 MB each.
+            Everything Cortex can read and quote. Drop files or a whole folder anywhere on this page. PDF, Markdown and text, up to 10 MB each.
           </p>
         </div>
-        <Button onClick={() => picker.current?.click()} disabled={isPending}>
-          <Plus className="h-4 w-4" aria-hidden /> Add documents
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => folderPicker.current?.click()} disabled={isPending}>
+            <FolderPlus className="h-4 w-4" aria-hidden /> Add a folder
+          </Button>
+          <Button onClick={() => picker.current?.click()} disabled={isPending}>
+            <Plus className="h-4 w-4" aria-hidden /> Add documents
+          </Button>
+        </div>
+        <input
+          ref={folderPicker}
+          type="file"
+          hidden
+          aria-label="Choose a folder"
+          // Not in React's types, though every current browser has it.
+          {...{ webkitdirectory: "" }}
+          onChange={(event) => {
+            review([...(event.target.files ?? [])].map((file) => ({ path: file.webkitRelativePath || `Folder/${file.name}`, file })));
+            event.target.value = "";
+          }}
+        />
         <input
           ref={picker}
           type="file"
@@ -135,7 +190,34 @@ export function Library({ documents }: { documents: LibraryDocument[] }) {
         )}
       </div>
 
-      {documents.length === 0 ? (
+      {folders.length > 0 && (
+        <section className="mt-2">
+          <h2 className="font-display text-xl font-semibold tracking-tight">Folders</h2>
+          <ul className="mt-3 border-t border-border">
+            {folders.map((folder) => (
+              <li key={folder.id} className="border-b border-border">
+                <Link
+                  href={`/dashboard/notes/${folder.id}`}
+                  className="group flex min-h-16 items-center justify-between gap-6 py-4 transition-colors hover:text-source"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-lg font-medium">{folder.name}</span>
+                    <span className="text-sm text-muted-foreground">{folder.detail}</span>
+                  </span>
+                  {folder.isUnfinished ? (
+                    <Trace className="w-16 shrink-0" />
+                  ) : (
+                    <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-1" aria-hidden />
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {documents.length > 0 && <h2 className="mt-12 font-display text-xl font-semibold tracking-tight">Documents</h2>}
+        </section>
+      )}
+
+      {documents.length === 0 ? folders.length === 0 && (
         <button
           type="button"
           onClick={() => picker.current?.click()}
@@ -147,13 +229,25 @@ export function Library({ documents }: { documents: LibraryDocument[] }) {
           </span>
         </button>
       ) : (
-        <ul className="mt-2 border-t border-border">
+        <ul className="mt-3 border-t border-border">
           {documents.map((doc) => (
             <ViewTransition key={doc.id}>
               <DocumentRow doc={doc} />
             </ViewTransition>
           ))}
         </ul>
+      )}
+
+      {chosen && (
+        <ConfirmDialog
+          title={`Add “${chosen.name}”?`}
+          description={describeSelection(chosen)}
+          confirmLabel="Add folder"
+          cancelLabel="Not now"
+          variant="primary"
+          onClose={() => setChosen(null)}
+          onConfirm={() => addFolder(chosen)}
+        />
       )}
 
       {isDragging && (
@@ -164,79 +258,5 @@ export function Library({ documents }: { documents: LibraryDocument[] }) {
         </div>
       )}
     </div>
-  );
-}
-
-function DocumentRow({ doc }: { doc: LibraryDocument }) {
-  const [isDeleting, startDelete] = useTransition();
-  const [isConfirming, setIsConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const isReading = doc.status === "pending" || doc.status === "processing";
-
-  let detail: ReactNode = null;
-  if (isReading) {
-    detail = <span className="flex items-center gap-3 text-muted-foreground"><Trace className="w-16" /> Reading</span>;
-  } else if (doc.status === "failed") {
-    detail = <span className="text-destructive">Couldn&rsquo;t read this. {doc.extraction_error}</span>;
-  } else if (doc.concepts.length > 0) {
-    detail = (
-      <span className="flex flex-wrap gap-x-4">
-        {doc.concepts.map((concept) => (
-          <Link
-            key={concept.id}
-            href={`/dashboard/search?q=${encodeURIComponent(concept.label)}`}
-            title={`${concept.mentionCount} ${concept.mentionCount === 1 ? "mention" : "mentions"} in this document`}
-            className="py-0.5 text-source underline-offset-4 hover:underline pointer-coarse:py-2.5"
-          >
-            {concept.label}
-          </Link>
-        ))}
-      </span>
-    );
-  }
-
-  return (
-    <li
-      id={doc.id}
-      className={cn(
-        "group grid scroll-mt-24 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 border-b border-border py-5 transition-[opacity,background] target:bg-source/10 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_auto]",
-        isDeleting && "opacity-40",
-      )}
-    >
-      <div className="min-w-0">
-        <h2 className="break-words text-lg font-medium leading-snug">{doc.title}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {TYPE_NAMES[doc.file_type] ?? doc.file_type}, added {formatDate(doc.created_at)}
-        </p>
-      </div>
-      <div className="col-span-2 row-start-2 text-[15px] leading-relaxed empty:hidden md:col-span-1 md:col-start-2 md:row-start-1">
-        {detail}
-        {error && <p role="alert" className="text-destructive">{error}</p>}
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Delete ${doc.title}`}
-        disabled={isDeleting}
-        onClick={() => setIsConfirming(true)}
-        className="col-start-2 row-start-1 md:col-start-3"
-      >
-        <Trash2 className="h-4 w-4" aria-hidden />
-      </Button>
-      {isConfirming && (
-        <ConfirmDialog
-          title="Delete this document?"
-          description={`“${doc.title}” and everything Cortex read from it will be removed. This can't be undone.`}
-          confirmLabel="Delete it"
-          onClose={() => setIsConfirming(false)}
-          onConfirm={() =>
-            startDelete(async () => {
-              const result = await deleteDocument(doc.id);
-              if (result && "error" in result && typeof result.error === "string") setError(result.error);
-            })
-          }
-        />
-      )}
-    </li>
   );
 }

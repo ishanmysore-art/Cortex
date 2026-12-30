@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function consumeRateLimit(
   supabase: SupabaseClient,
-  operation: "ask" | "search" | "upload" | "memory",
+  operation: "ask" | "search" | "upload" | "memory" | "synthesize",
 ): Promise<boolean> {
   const { data, error } = await supabase.rpc("consume_rate_limit", {
     operation_name: operation,

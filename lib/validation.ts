@@ -20,13 +20,15 @@ export type ValidatedUpload = {
 };
 
 export function validateUpload(file: File): ValidatedUpload | { error: string } {
+  // What a browser sends when the system does not know the type, as with .md on many.
+  const mimeType = file.type === "application/octet-stream" ? "" : file.type;
   const title = file.name.replace(/[\u0000-\u001f]/g, "").trim();
   const extension = title.split(".").pop()?.toLowerCase() ?? "";
 
   if (!title || title.length > 255) {
     return { error: "File name must be between 1 and 255 characters." };
   }
-  if (!supportedExtensions.has(extension) || !supportedMimeTypes.has(file.type)) {
+  if (!supportedExtensions.has(extension) || !supportedMimeTypes.has(mimeType)) {
     return { error: "Only PDF, Markdown, and plain-text files are supported." };
   }
   if (file.size <= 0) {
@@ -37,7 +39,7 @@ export function validateUpload(file: File): ValidatedUpload | { error: string } 
   }
 
   const fileType = extension === "pdf" ? "pdf" : extension === "md" ? "markdown" : "text";
-  return { fileType, mimeType: file.type || null, title };
+  return { fileType, mimeType: mimeType || null, title };
 }
 
 export function validateTextInput(

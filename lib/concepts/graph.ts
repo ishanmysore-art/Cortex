@@ -1,9 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listKnowledgeStates } from "@/lib/knowledge";
 
-export type GraphNode = { id: string; label: string; documents: number; answers: number };
+export type GraphNode = {
+  id: string;
+  label: string;
+  documents: number;
+  answers: number;
+  /** An idea unless it says otherwise. */
+  kind?: "document";
+};
 /** Two ideas found in the same passage. `weight` counts those passages. */
-export type GraphEdge = { a: string; b: string; weight: number };
+export type GraphEdge = {
+  a: string;
+  b: string;
+  weight: number;
+  /** Drawn by Cortex between two documents, rather than counted. */
+  kind?: "connection";
+};
 export type ConceptGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
 
 /** The user's ideas and which of them appear together. RLS scopes both reads. */
