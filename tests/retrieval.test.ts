@@ -80,7 +80,7 @@ describe("RAG Retrieval & Multi-Document Selection", () => {
     it("adds exact-reproduction constraints and rejects derived quantities", () => {
       const question = "Reproduce the classification-results table exactly as reported. Do not calculate any new values.";
       expect(isExactReproductionRequest(question)).toBe(true);
-      expect(buildAskInput({ history: [], memories: [], sources: evidence, question })).toContain("STRICT EXACT-REPRODUCTION MODE");
+      expect(buildAskInput({ history: [], sources: evidence, question })).toContain("STRICT EXACT-REPRODUCTION MODE");
       expect(validateGroundedAnswer("Recall was 37% higher [1].", evidence, question)).toMatchObject({
         valid: false,
         reason: "derived-quantity",
@@ -95,7 +95,6 @@ describe("RAG Retrieval & Multi-Document Selection", () => {
     it("includes previous evidence in the audit prompt without needing raw documents", () => {
       const prompt = buildAskInput({
         history: [{ role: "assistant", content: "Accuracy: 97.0% [1]." }],
-        memories: [],
         sources: evidence,
         priorEvidence: [{ ...evidence[0], content: "Accuracy: 97.0%" }],
         question: "Where did each number in your previous answer come from?",
@@ -298,7 +297,7 @@ describe("RAG Retrieval & Multi-Document Selection", () => {
     });
 
     it("allows abstention when no evidence establishes an answer", () => {
-      expect(validateGroundedAnswer("I couldn't find evidence for this in the documents you've provided.", sources)).toEqual({ valid: true });
+      expect(validateGroundedAnswer("I couldn't find this in your notes or in anything you've told me.", sources)).toEqual({ valid: true });
     });
 
     it("covers the existing ADHD benchmark categories without adding question-specific runtime logic", () => {
@@ -325,15 +324,15 @@ describe("RAG Retrieval & Multi-Document Selection", () => {
         },
         {
           question: "Does my ADHD paper actually use SVMs?",
-          answer: "I couldn't find evidence for this in the documents you've provided.",
+          answer: "I couldn't find this in your notes or in anything you've told me.",
         },
         {
           question: "What did my ADHD study find about medication effectiveness?",
-          answer: "I couldn't find evidence for this in the documents you've provided.",
+          answer: "I couldn't find this in your notes or in anything you've told me.",
         },
         {
           question: "What was my favorite machine-learning framework?",
-          answer: "I couldn't find evidence for this in the documents you've provided.",
+          answer: "I couldn't find this in your notes or in anything you've told me.",
         },
       ];
 
