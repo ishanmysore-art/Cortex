@@ -12,7 +12,7 @@ const PAIRS: Array<[number, number, number]> = [
   [5, 6, 2], [6, 10, 2], [6, 11, 3], [7, 12, 3], [9, 10, 1], [12, 13, 2], [1, 8, 1], [2, 6, 2],
 ];
 
-/** Sample ideas. A signed-in user's map is drawn from their own documents. */
+/** Sample ideas. A signed-in user's map is drawn from their documents and what they type. */
 const EXAMPLE: ConceptGraph = {
   nodes: IDEAS.map((label, n) => ({ id: String(n), label, documents: 1 + (n % 3), answers: n % 4 === 1 ? 1 : 0 })),
   edges: PAIRS.map(([a, b, weight]) => ({ a: String(a), b: String(b), weight })),
@@ -41,7 +41,7 @@ export function Hero({ isSignedIn }: { isSignedIn: boolean }) {
       </div>
       <figure className="min-w-0">
         <ConceptMap graph={EXAMPLE} className="h-[26rem] sm:h-[34rem]" />
-        <figcaption className="mt-2 text-center text-sm text-muted-foreground">An example map. Yours is drawn from your own notes.</figcaption>
+        <figcaption className="mt-2 text-center text-sm text-muted-foreground">An example map. Yours is drawn from your notes and what you type.</figcaption>
       </figure>
     </section>
   );

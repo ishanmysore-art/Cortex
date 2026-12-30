@@ -8,6 +8,8 @@ export type ListKnowledgeStatesOptions = {
   limit?: number;
   /** Ordering only. Not a ranking of how well anything is known. */
   orderBy?: "encounters" | "retrievals" | "recent";
+  /** Only the concepts with these canonical keys. */
+  canonicalKeys?: string[];
 };
 
 /**
@@ -18,7 +20,7 @@ export type ListKnowledgeStatesOptions = {
  */
 export async function listKnowledgeStates(
   supabase: SupabaseClient,
-  { limit = 50, orderBy = "encounters" }: ListKnowledgeStatesOptions = {},
+  { limit = 50, orderBy = "encounters", canonicalKeys }: ListKnowledgeStatesOptions = {},
 ): Promise<{ states: ConceptKnowledgeState[]; error?: string }> {
   const column =
     orderBy === "retrievals"
@@ -27,9 +29,9 @@ export async function listKnowledgeStates(
         ? "last_encountered_at"
         : "encounter_count";
 
-  const { data, error } = await supabase
-    .from("knowledge_states")
-    .select(COLUMNS)
+  let query = supabase.from("knowledge_states").select(COLUMNS);
+  if (canonicalKeys) query = query.in("concepts.canonical_key", canonicalKeys);
+  const { data, error } = await query
     .order(column, { ascending: false, nullsFirst: false })
     .limit(Math.min(Math.max(limit, 1), 200));
 

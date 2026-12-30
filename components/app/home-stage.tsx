@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, X } from "lucide-react";
+import { mapWhatIsTyped } from "@/app/actions/typed";
 import { Composer } from "@/components/app/composer";
 import { ConceptMap } from "@/components/app/concept-map";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,8 @@ import type { ConceptGraph } from "@/lib/concepts/graph";
 type HomeStageProps = {
   graph: ConceptGraph;
   documentCount: number;
+  /** Things typed that are not on the map yet. */
+  unmapped: number;
   recent: Array<{ id: string; title: string }>;
   /** A belief Cortex has asked about and the user has not answered yet. */
   openQuestion: string | null;
@@ -20,7 +23,7 @@ type HomeStageProps = {
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-export function HomeStage({ graph, documentCount, recent, openQuestion }: HomeStageProps) {
+export function HomeStage({ graph, documentCount, unmapped, recent, openQuestion }: HomeStageProps) {
   const router = useRouter();
   const input = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
@@ -31,6 +34,19 @@ export function HomeStage({ graph, documentCount, recent, openQuestion }: HomeSt
         .filter((edge) => edge.a === selected.id || edge.b === selected.id)
         .map((edge) => graph.nodes.find((node) => node.id === (edge.a === selected.id ? edge.b : edge.a))!)
     : [];
+  const typedCount = graph.nodes.filter((node) => node.typed).length;
+
+  // Again only if a pass left fewer, so one that fails is not repeated.
+  useEffect(() => {
+    if (unmapped === 0) return;
+    let isCurrent = true;
+    mapWhatIsTyped()
+      .then(() => isCurrent && router.refresh())
+      .catch(() => undefined);
+    return () => {
+      isCurrent = false;
+    };
+  }, [unmapped, router]);
 
   return (
     <div className="grid flex-1 lg:grid-cols-[minmax(24rem,30rem)_1fr]">
@@ -88,13 +104,15 @@ export function HomeStage({ graph, documentCount, recent, openQuestion }: HomeSt
         {graph.nodes.length > 0 ? (
           <>
             <ConceptMap graph={graph} selected={selectedId} onSelect={setSelectedId} className="min-h-[24rem] flex-1 lg:min-h-0" />
-            <div className="min-h-28 border-t border-border px-4 py-4 sm:px-6 lg:border-l" aria-live="polite">
+            {/* Tall enough for either, or picking an idea would resize and redraw the map. */}
+            <div className="min-h-48 border-t border-border px-4 py-4 sm:min-h-40 sm:px-6 lg:border-l" aria-live="polite">
               {selected ? (
                 <div key={selected.id} className="flex animate-pop flex-wrap items-center gap-x-6 gap-y-3">
                   <div className="min-w-0 flex-1 basis-60">
                     <h2 className="font-display text-xl font-semibold tracking-tight first-letter:uppercase">{selected.label}</h2>
                     <p className="mt-0.5 text-sm text-muted-foreground">
-                      In {plural(selected.documents, "document")}, used in {plural(selected.answers, "answer")}.
+                      {selected.documents > 0 && `In ${plural(selected.documents, "document")}, used in ${plural(selected.answers, "answer")}. `}
+                      {selected.typed && `You brought it up ${selected.typed.times === 1 ? "once" : `${selected.typed.times} times`}.`}
                       {neighbours.length > 0 && ` Appears with ${neighbours.slice(0, 3).map((node) => node.label).join(", ")}${neighbours.length > 3 ? ` and ${neighbours.length - 3} more` : ""}.`}
                     </p>
                   </div>
@@ -102,40 +120,70 @@ export function HomeStage({ graph, documentCount, recent, openQuestion }: HomeSt
                     <Button
                       size="sm"
                       onClick={() => {
-                        setDraft(`What do my notes say about ${selected.label}?`);
+                        setDraft(selected.documents > 0 ? `What do my notes say about ${selected.label}?` : `What have I said about ${selected.label}?`);
                         input.current?.focus();
                       }}
                     >
                       Ask about it
                     </Button>
-                    <Button size="sm" variant="secondary" asChild>
-                      <Link href={`/dashboard/search?q=${encodeURIComponent(selected.label)}`}>Find passages</Link>
-                    </Button>
+                    {selected.documents > 0 && (
+                      <Button size="sm" variant="secondary" asChild>
+                        <Link href={`/dashboard/search?q=${encodeURIComponent(selected.label)}`}>Find passages</Link>
+                      </Button>
+                    )}
+                    {selected.typed?.conversationId && (
+                      <Button size="sm" variant="secondary" asChild>
+                        <Link href={`/dashboard/ask?conversation=${selected.typed.conversationId}`}>Where I typed it</Link>
+                      </Button>
+                    )}
                     <Button size="sm" variant="ghost" aria-label="Clear selection" onClick={() => setSelectedId(null)}>
                       <X className="h-4 w-4" aria-hidden />
                     </Button>
                   </div>
                 </div>
               ) : (
-                <p className="max-w-prose text-pretty text-sm leading-relaxed text-muted-foreground">
-                  <span className="text-foreground">
-                    {plural(graph.nodes.length, "idea")} from {plural(documentCount, "document")}.
-                  </span>{" "}
-                  A line joins two ideas found in the same passage. Bigger dots are in more documents, and filled ones have
-                  been used in an answer. Pick one to explore it.
-                </p>
+                <div className="max-w-prose text-pretty text-sm leading-relaxed text-muted-foreground">
+                  <p>
+                    <span className="text-foreground">
+                      {plural(graph.nodes.length, "idea")} from{" "}
+                      {[documentCount > 0 && plural(documentCount, "document"), typedCount > 0 && "what you've typed"].filter(Boolean).join(" and ")}.
+                    </span>{" "}
+                    {unmapped > 0 && "Adding what you typed lately. "}
+                    A line joins two ideas found together. {documentCount > 0 && "Bigger dots are in more documents, and filled ones have been used in an answer. "}
+                    Pick one to explore it.
+                  </p>
+                  {typedCount > 0 && (
+                    <ul aria-label="Key" className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+                      <li className="flex items-center gap-2">
+                        <span aria-hidden className="h-2.5 w-2.5 rotate-45 rounded-[2px] bg-you" /> From you
+                      </li>
+                      {documentCount > 0 && (
+                        <>
+                          <li className="flex items-center gap-2">
+                            <span aria-hidden className="h-2.5 w-2.5 rounded-full border-2 border-source" /> From documents
+                          </li>
+                          <li className="flex items-center gap-2.5">
+                            <span aria-hidden className="ml-1 h-2.5 w-2.5 rounded-full border-2 border-source outline-2 outline-offset-2 outline-you" /> Both
+                          </li>
+                        </>
+                      )}
+                    </ul>
+                  )}
+                </div>
               )}
             </div>
           </>
         ) : (
           <div className="flex flex-1 flex-col items-start justify-center gap-4 px-4 py-12 sm:px-12">
             <h2 className="font-display text-2xl font-semibold tracking-tight">
-              {documentCount > 0 ? "Your map is being drawn" : "Your map starts with a document"}
+              {documentCount > 0 || unmapped > 0 ? "Your map is being drawn" : "Your map starts with a thought"}
             </h2>
             <p className="max-w-md text-pretty leading-relaxed text-muted-foreground">
               {documentCount > 0
                 ? "Cortex is still reading what you added. Ideas appear here as it finds them."
-                : "Add a paper, an essay or some notes. Cortex finds the ideas in it and shows how they connect."}
+                : unmapped > 0
+                  ? "Cortex is reading what you typed. Its ideas will appear here in a moment."
+                  : "Type what's on your mind, or add a paper, an essay or some notes. Cortex finds the ideas and shows how they connect."}
             </p>
             <Button asChild>
               <Link href="/dashboard/notes">{documentCount > 0 ? "See progress" : "Add a document"}</Link>
