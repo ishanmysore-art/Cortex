@@ -19,6 +19,15 @@ type Evidence = {
   occurredAt: string;
 };
 
+/** Something the user said that counts against the claim it is shown under. */
+type DoubtItem = {
+  id: string;
+  statement: string;
+  relation: "casts_doubt_on" | "contradicts";
+  excerpt: string | null;
+  lastStatedAt: string;
+};
+
 export type ClaimListItem = {
   id: string;
   claimType: string;
@@ -33,6 +42,7 @@ export type ClaimListItem = {
   evidence: Evidence[];
   /** Derived on read. Absent when the claim is not a belief or it is unknown. */
   belief?: { state: string; closedAt: string | null; closeReason: string | null };
+  doubts?: DoubtItem[];
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -71,22 +81,79 @@ function formatDate(value: string) {
   });
 }
 
-function ClaimRow({ claim }: { claim: ClaimListItem }) {
+/** Runs one correction at a time on a claim, keeping any error to show. */
+function useClaimAction(claimId: string) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+
+  function run(action: (id: string) => Promise<{ error?: string } | { success: true }>) {
+    setError(null);
+    startTransition(async () => {
+      const result = await action(claimId);
+      if ("error" in result && typeof result.error === "string") setError(result.error);
+    });
+  }
+  return { isPending, error, run };
+}
+
+function ErrorText({ children }: { children: string | null }) {
+  if (!children) return null;
+  return (
+    <p role="alert" className="mt-2 text-xs text-destructive">
+      {children}
+    </p>
+  );
+}
+
+type Run = ReturnType<typeof useClaimAction>["run"];
+
+const archiveItem = (run: Run) => ({
+  label: "Archive",
+  description: "Set it aside. You can restore it later.",
+  icon: <Archive className="h-4 w-4" />,
+  onSelect: () => run(archiveClaim),
+});
+
+const notMeItem = (run: Run) => ({
+  label: "Not me",
+  description: "Cortex got this wrong. You can restore it later.",
+  icon: <Undo2 className="h-4 w-4" />,
+  onSelect: () => run(retractClaim),
+});
+
+function DoubtRow({ doubt }: { doubt: DoubtItem }) {
+  const { isPending, error, run } = useClaimAction(doubt.id);
+
+  return (
+    <li className={cn("border-l-2 border-border pl-4", isPending && "opacity-50")}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">
+            {doubt.relation === "contradicts" ? "You said otherwise" : "You had doubts"} ·{" "}
+            {formatDate(doubt.lastStatedAt)}
+          </p>
+          <p className="mt-0.5 text-sm text-pretty">
+            {doubt.excerpt ? <q>{doubt.excerpt}</q> : doubt.statement}
+          </p>
+        </div>
+        <ActionMenu
+          label={`More actions for: ${doubt.statement}`}
+          disabled={isPending}
+          items={[archiveItem(run), notMeItem(run)]}
+        />
+      </div>
+      <ErrorText>{error}</ErrorText>
+    </li>
+  );
+}
+
+function ClaimRow({ claim }: { claim: ClaimListItem }) {
+  const { isPending, error, run } = useClaimAction(claim.id);
   const isClosed = claim.status !== "active";
   const isInferred = claim.assertedBy === "cortex";
   const hasEnded = !isClosed && claim.belief?.state === "closed";
   const isHeld = !isClosed && !hasEnded;
   const hasMenuOnly = isHeld && !isInferred && !claim.belief;
-
-  function run(action: (id: string) => Promise<{ error?: string } | { success: true }>) {
-    setError(null);
-    startTransition(async () => {
-      const result = await action(claim.id);
-      if ("error" in result && typeof result.error === "string") setError(result.error);
-    });
-  }
 
   return (
     <article
@@ -107,7 +174,7 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
           {/* An inferred claim must never be mistaken for something the user
               said, so it is labelled before it is read. */}
           {isInferred && (
-            <p className="mb-1.5 text-xs font-medium text-foreground/65">
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">
               Cortex inferred this · {Math.round(claim.confidence * 100)}% confidence
             </p>
           )}
@@ -119,7 +186,7 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
           >
             {claim.statement}
           </p>
-          <p className="mt-1.5 text-xs text-foreground/65">
+          <p className="mt-1.5 text-xs text-muted-foreground">
             {TYPE_LABELS[claim.claimType] ?? claim.claimType} ·{" "}
             {isInferred ? "From statements since " : "Stated "}
             {formatDate(claim.firstStatedAt)}
@@ -169,22 +236,8 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
                         },
                       ]
                     : []),
-                  {
-                    label: "Archive",
-                    description: "Set it aside. You can restore it later.",
-                    icon: <Archive className="h-4 w-4" />,
-                    onSelect: () => run(archiveClaim),
-                  },
-                  ...(isInferred
-                    ? []
-                    : [
-                        {
-                          label: "Not me",
-                          description: "Cortex got this wrong. You can restore it later.",
-                          icon: <Undo2 className="h-4 w-4" />,
-                          onSelect: () => run(retractClaim),
-                        },
-                      ]),
+                  archiveItem(run),
+                  ...(isInferred ? [] : [notMeItem(run)]),
                 ]}
               />
             </>
@@ -192,9 +245,17 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
         </div>
       </div>
 
+      {claim.doubts && (
+        <ul className="mt-4 space-y-3">
+          {claim.doubts.map((doubt) => (
+            <DoubtRow key={doubt.id} doubt={doubt} />
+          ))}
+        </ul>
+      )}
+
       {(claim.evidence.length > 0 || isInferred) && (
         <details className="group mt-3 text-sm">
-          <summary className="-mx-1 inline-flex cursor-pointer list-none items-center gap-1 rounded-md px-1 py-1 text-xs text-foreground/65 transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+          <summary className="-mx-1 inline-flex cursor-pointer list-none items-center gap-1 rounded-md px-1 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
             <ChevronRight
               className="h-3.5 w-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none"
               aria-hidden
@@ -204,12 +265,12 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
           {/* The reasoning is a sentence built from the evidence counts, not an
               opaque score, so it can be checked rather than trusted. */}
           {isInferred && (
-            <p className="mt-2 text-foreground/65">{claim.confidenceMethod}</p>
+            <p className="mt-2 text-muted-foreground">{claim.confidenceMethod}</p>
           )}
           <ul className="mt-2 space-y-3 border-l-2 border-border pl-4">
             {claim.evidence.map((item) => (
               <li key={item.id}>
-                <span className="block text-xs text-foreground/65">
+                <span className="block text-xs text-muted-foreground">
                   You wrote · {formatDate(item.occurredAt)}
                 </span>
                 {item.excerpt && <q className="mt-0.5 block">{item.excerpt}</q>}
@@ -219,11 +280,7 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
         </details>
       )}
 
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
-          {error}
-        </p>
-      )}
+      <ErrorText>{error}</ErrorText>
     </article>
   );
 }
@@ -231,7 +288,7 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
 export function ClaimList({ claims }: { claims: ClaimListItem[] }) {
   if (claims.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-foreground/65">
+      <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
         Cortex has not recorded anything you have explicitly said about your own thinking yet.
         Statements like &ldquo;I think…&rdquo;, &ldquo;I want to…&rdquo;, or &ldquo;I&rsquo;m
         trying to understand…&rdquo; in Ask are what it picks up.

@@ -2,7 +2,13 @@ import { after } from "next/server";
 import { ClaimList, type ClaimListItem } from "@/components/app/claim-list";
 import { KnowledgeStateList } from "@/components/app/knowledge-state-list";
 import { NoticeList } from "@/components/app/notice-list";
-import { listBeliefStates, listClaimEvidence, listUserClaims } from "@/lib/claims";
+import {
+  groupDoubts,
+  listBeliefStates,
+  listClaimEvidence,
+  listDoubtLinks,
+  listUserClaims,
+} from "@/lib/claims";
 import { listKnowledgeStates } from "@/lib/knowledge";
 import { listNotices, markNoticesSurfaced } from "@/lib/notices";
 import { createClient } from "@/lib/supabase/server";
@@ -16,7 +22,7 @@ export const metadata = {
 const EVIDENCE_PER_CLAIM = 3;
 
 function SectionCount({ value }: { value: number }) {
-  return <span className="ml-1 font-normal tabular-nums text-foreground/65">{value}</span>;
+  return <span className="ml-1 font-normal tabular-nums text-muted-foreground">{value}</span>;
 }
 
 export default async function ModelPage() {
@@ -32,6 +38,7 @@ export default async function ModelPage() {
   );
   const { states } = await listKnowledgeStates(supabase, { limit: 50 });
   const beliefStates = await listBeliefStates(supabase);
+  const doubts = groupDoubts(claims, await listDoubtLinks(supabase));
   const { notices: allNotices } = await listNotices(supabase);
   // A question is shown only while it is still open: answered, or settled by
   // something the user said since, it has nothing left to ask.
@@ -74,17 +81,29 @@ export default async function ModelPage() {
     evidence: evidenceByClaim.get(claim.id) ?? [],
   }));
 
+  // A doubt is shown under what it is about, not as a belief of its own.
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  const grouped = new Set<string>();
+  for (const [beliefId, entries] of doubts) {
+    itemById.get(beliefId)!.doubts = entries.map(({ claimId, relation }) => {
+      grouped.add(claimId);
+      const { id, statement, lastStatedAt, evidence: said } = itemById.get(claimId)!;
+      return { id, statement, lastStatedAt, relation, excerpt: said[0]?.excerpt ?? null };
+    });
+  }
+  const listed = items.filter((item) => !grouped.has(item.id));
+
   const isHeld = (item: ClaimListItem) =>
     item.status === "active" && item.belief?.state !== "closed";
-  const active = items.filter((item) => isHeld(item) && item.assertedBy === "user");
-  const inferred = items.filter((item) => isHeld(item) && item.assertedBy === "cortex");
-  const closed = items.filter((item) => !isHeld(item));
+  const active = listed.filter((item) => isHeld(item) && item.assertedBy === "user");
+  const inferred = listed.filter((item) => isHeld(item) && item.assertedBy === "cortex");
+  const closed = listed.filter((item) => !isHeld(item));
 
   return (
     <>
       <header className="border-b border-border/60 px-6 py-6">
         <h1 className="text-2xl font-semibold tracking-tight">Your model</h1>
-        <p className="mt-1 max-w-prose text-sm text-pretty text-foreground/65">
+        <p className="mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
           What Cortex has recorded you explicitly saying, and the evidence for each. Nothing here
           is inferred — if something is wrong, remove it.
         </p>
@@ -96,7 +115,7 @@ export default async function ModelPage() {
             <h2 className="text-base font-semibold tracking-tight">
               Cortex noticed <SectionCount value={notices.length} />
             </h2>
-            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-foreground/65">
+            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
               Counted patterns in your own material — not conclusions about what you know.
               Telling Cortex a notice was not useful removes it for good.
             </p>
@@ -132,7 +151,7 @@ export default async function ModelPage() {
             <h2 className="text-base font-semibold tracking-tight">
               What Cortex has inferred <SectionCount value={inferred.length} />
             </h2>
-            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-foreground/65">
+            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
               Cortex worked these out from things you said on separate occasions — you did not
               state them directly. Each shows the reasoning and the statements behind it. Reject
               anything wrong; a rejection is permanent and Cortex will not infer it again.
@@ -145,7 +164,7 @@ export default async function ModelPage() {
           <h2 className="text-base font-semibold tracking-tight">
             Ideas in your material <SectionCount value={states.length} />
           </h2>
-          <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-foreground/65">
+          <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
             How often each idea appears in what you have added, and how often Cortex has cited it
             when answering you. Counts only — Cortex draws no conclusion from these about how well
             you know anything.
@@ -158,7 +177,7 @@ export default async function ModelPage() {
             <h2 className="text-base font-semibold tracking-tight">
               No longer held <SectionCount value={closed.length} />
             </h2>
-            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-foreground/65">
+            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
               Kept on purpose. That your thinking changed is part of your intellectual history.
             </p>
             <ClaimList claims={closed} />

@@ -74,9 +74,12 @@ export {
   type BeliefStateName,
 } from "@/lib/claims/belief-state";
 
+export { groupDoubts, type Doubt, type DoubtLink } from "@/lib/claims/doubts";
+
 export {
   listBeliefStates,
   listClaimEvidence,
+  listDoubtLinks,
   listUserClaims,
   raiseBeliefChecks,
   refreshInferences,
