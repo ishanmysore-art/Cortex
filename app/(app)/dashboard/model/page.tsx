@@ -15,6 +15,10 @@ export const metadata = {
 /** Evidence entries shown per claim. Enough to justify it, not a full history. */
 const EVIDENCE_PER_CLAIM = 3;
 
+function SectionCount({ value }: { value: number }) {
+  return <span className="ml-1 font-normal tabular-nums text-foreground/65">{value}</span>;
+}
+
 export default async function ModelPage() {
   const supabase = await createClient();
 
@@ -78,21 +82,21 @@ export default async function ModelPage() {
 
   return (
     <>
-      <header className="border-b border-border/60 px-6 py-5">
-        <h1 className="text-lg font-semibold tracking-tight">Your model</h1>
-        <p className="mt-0.5 text-sm text-muted-foreground">
+      <header className="border-b border-border/60 px-6 py-6">
+        <h1 className="text-2xl font-semibold tracking-tight">Your model</h1>
+        <p className="mt-1 max-w-prose text-sm text-pretty text-foreground/65">
           What Cortex has recorded you explicitly saying, and the evidence for each. Nothing here
           is inferred — if something is wrong, remove it.
         </p>
       </header>
 
-      <main className="mx-auto w-full max-w-3xl space-y-8 p-6">
+      <main className="mx-auto w-full max-w-3xl space-y-12 px-6 py-8">
         {notices.length > 0 && (
           <section>
-            <h2 className="mb-1 text-sm font-medium text-muted-foreground">
-              Cortex noticed ({notices.length})
+            <h2 className="text-base font-semibold tracking-tight">
+              Cortex noticed <SectionCount value={notices.length} />
             </h2>
-            <p className="mb-3 text-xs text-muted-foreground">
+            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-foreground/65">
               Counted patterns in your own material — not conclusions about what you know.
               Telling Cortex a notice was not useful removes it for good.
             </p>
@@ -115,18 +119,20 @@ export default async function ModelPage() {
         )}
 
         <section>
-          <h2 className="mb-4 text-sm font-medium text-muted-foreground">
-            Currently held ({active.length})
+          <h2 className="text-base font-semibold tracking-tight">
+            Currently held <SectionCount value={active.length} />
           </h2>
-          <ClaimList claims={active} />
+          <div className="mt-4">
+            <ClaimList claims={active} />
+          </div>
         </section>
 
         {inferred.length > 0 && (
           <section>
-            <h2 className="mb-1 text-sm font-medium text-muted-foreground">
-              What Cortex has inferred ({inferred.length})
+            <h2 className="text-base font-semibold tracking-tight">
+              What Cortex has inferred <SectionCount value={inferred.length} />
             </h2>
-            <p className="mb-3 text-xs text-muted-foreground">
+            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-foreground/65">
               Cortex worked these out from things you said on separate occasions — you did not
               state them directly. Each shows the reasoning and the statements behind it. Reject
               anything wrong; a rejection is permanent and Cortex will not infer it again.
@@ -136,10 +142,10 @@ export default async function ModelPage() {
         )}
 
         <section>
-          <h2 className="mb-1 text-sm font-medium text-muted-foreground">
-            Ideas in your material ({states.length})
+          <h2 className="text-base font-semibold tracking-tight">
+            Ideas in your material <SectionCount value={states.length} />
           </h2>
-          <p className="mb-3 text-xs text-muted-foreground">
+          <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-foreground/65">
             How often each idea appears in what you have added, and how often Cortex has cited it
             when answering you. Counts only — Cortex draws no conclusion from these about how well
             you know anything.
@@ -149,10 +155,10 @@ export default async function ModelPage() {
 
         {closed.length > 0 && (
           <section>
-            <h2 className="mb-4 text-sm font-medium text-muted-foreground">
-              No longer held ({closed.length})
+            <h2 className="text-base font-semibold tracking-tight">
+              No longer held <SectionCount value={closed.length} />
             </h2>
-            <p className="mb-3 text-xs text-muted-foreground">
+            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-foreground/65">
               Kept on purpose. That your thinking changed is part of your intellectual history.
             </p>
             <ClaimList claims={closed} />
