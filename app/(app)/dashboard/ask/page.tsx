@@ -1,13 +1,17 @@
 import { AskChat } from "@/components/app/ask-chat";
 import { MemoryPanel } from "@/components/app/memory-panel";
+import { Page } from "@/components/app/page";
 import { createClient } from "@/lib/supabase/server";
 
+export const metadata = { title: "Ask | Cortex" };
+
 type AskPageProps = {
-  searchParams: Promise<{ conversation?: string }>;
+  /** `new` starts a fresh question; its value only tells one apart from the next. */
+  searchParams: Promise<{ conversation?: string; new?: string }>;
 };
 
 export default async function AskPage({ searchParams }: AskPageProps) {
-  const { conversation: requestedConversationId } = await searchParams;
+  const { conversation: requestedConversationId, new: fresh } = await searchParams;
   const supabase = await createClient();
   const { data: conversations } = await supabase
     .from("conversations")
@@ -16,7 +20,9 @@ export default async function AskPage({ searchParams }: AskPageProps) {
     .limit(30);
   const selectedConversationId = (conversations ?? []).some((conversation: { id: string }) => conversation.id === requestedConversationId)
     ? requestedConversationId!
-    : (conversations?.[0] as { id: string } | undefined)?.id ?? null;
+    : fresh !== undefined
+      ? null
+      : (conversations?.[0] as { id: string } | undefined)?.id ?? null;
 
   const [messagesResult, memoriesResult] = await Promise.all([
     selectedConversationId
@@ -78,21 +84,16 @@ export default async function AskPage({ searchParams }: AskPageProps) {
   }) => ({ ...message, citations: citationsByMessage.get(message.id) ?? [] }));
 
   return (
-    <>
-      <header className="border-b border-border/60 px-6 py-5">
-        <h1 className="text-lg font-semibold tracking-tight">Ask</h1>
-        <p className="mt-0.5 text-sm text-muted-foreground">Ask questions grounded in your ready notes.</p>
-      </header>
-      <div className="grid xl:grid-cols-[minmax(0,1fr)_18rem]">
-        <AskChat
-          initialConversationId={selectedConversationId}
-          initialMessages={initialMessages}
-          conversations={(conversations ?? []) as Array<{ id: string; title: string }>}
-        />
-        <div className="border-t border-border/60 p-6 xl:border-l xl:border-t-0">
-          <MemoryPanel memories={(memoriesResult.data ?? []) as Array<{ id: string; content: string }>} />
-        </div>
-      </div>
-    </>
+    <Page>
+      <AskChat
+        // Without a key, choosing another conversation would keep showing this one.
+        key={selectedConversationId ?? `new-${fresh}`}
+        initialConversationId={selectedConversationId}
+        initialMessages={initialMessages}
+        conversations={(conversations ?? []) as Array<{ id: string; title: string }>}
+      >
+        <MemoryPanel memories={(memoriesResult.data ?? []) as Array<{ id: string; content: string }>} />
+      </AskChat>
+    </Page>
   );
 }

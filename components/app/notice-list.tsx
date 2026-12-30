@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Check, Lightbulb, X } from "lucide-react";
+import { useState, useTransition, ViewTransition } from "react";
+import { X } from "lucide-react";
 import { endClaim, reaffirmClaim } from "@/app/actions/claims";
 import { acceptNotice, dismissNotice } from "@/app/actions/notices";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ export type NoticeItem = {
 const KIND_LABELS: Record<string, string> = {
   concept_connection: "Ideas that travel together",
   recurring_concept: "Keeps coming up",
-  belief_check: "A question",
+  belief_check: "Cortex has a question for you",
 };
 
 function NoticeRow({ notice }: { notice: NoticeItem }) {
@@ -43,41 +43,27 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
   }
 
   return (
-    <article
+    <li
       className={cn(
-        "rounded-xl border p-5",
-        notice.belief ? "border-accent/50 bg-accent/5" : "border-border/60",
+        "flex flex-col gap-4 py-5 transition-opacity sm:flex-row sm:items-center sm:justify-between",
+        notice.belief ? "rounded-2xl bg-cortex/10 px-5 sm:px-7 sm:py-7" : "border-b border-border",
         isPending && "opacity-50",
       )}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-foreground/65">
-            <Lightbulb className="h-3.5 w-3.5" aria-hidden />
-            {KIND_LABELS[notice.kind] ?? notice.kind}
-          </p>
+          <p className="text-sm text-cortex">{KIND_LABELS[notice.kind] ?? notice.kind}</p>
           {/* The notice IS its evidence: a counted statement about the user's
               own material, not a conclusion drawn from it. */}
-          <p
-            className={cn(
-              "text-pretty",
-              notice.belief ? "text-lg font-medium leading-snug tracking-tight" : "text-sm leading-relaxed",
-            )}
-          >
+          <p className={cn("mt-1 text-pretty", notice.belief ? "font-display text-2xl font-semibold leading-snug tracking-tight sm:text-3xl" : "text-lg")}>
             {notice.belief ? beliefQuestion(notice.belief.statement) : `${notice.confidenceMethod}.`}
           </p>
-          {notice.belief && (
-            <p className="mt-1.5 text-xs text-foreground/65">
-              {notice.confidenceMethod}
-            </p>
-          )}
-          {isAnswered && (
-            <p className="mt-1.5 text-xs text-foreground/65">Kept</p>
-          )}
+          {notice.belief && <p className="mt-2 text-muted-foreground">{notice.confidenceMethod}</p>}
+          {isAnswered && <p className="mt-1 text-sm text-muted-foreground">You found this useful</p>}
+          {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
         </div>
 
         {!isAnswered && notice.belief && (
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
@@ -97,8 +83,7 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
             <Button
               variant="ghost"
               size="sm"
-              className="w-8 px-0!"
-              aria-label="Dismiss this question"
+                            aria-label="Dismiss this question"
               disabled={isPending}
               onClick={() => run(dismissNotice)}
             >
@@ -108,23 +93,16 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
         )}
 
         {!isAnswered && !notice.belief && (
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(acceptNotice)}>
-              <Check className="mr-1.5 h-3.5 w-3.5" /> Useful
+              Useful
             </Button>
-            <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(dismissNotice)}>
-              <X className="mr-1.5 h-3.5 w-3.5" /> Not useful
+            <Button variant="ghost" size="sm" disabled={isPending} onClick={() => run(dismissNotice)}>
+              Not useful
             </Button>
           </div>
         )}
-      </div>
-
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
-          {error}
-        </p>
-      )}
-    </article>
+    </li>
   );
 }
 
@@ -132,10 +110,12 @@ export function NoticeList({ notices }: { notices: NoticeItem[] }) {
   if (notices.length === 0) return null;
 
   return (
-    <div className="grid gap-3">
+    <ul className="space-y-2">
       {notices.map((notice) => (
-        <NoticeRow key={notice.id} notice={notice} />
+        <ViewTransition key={notice.id}>
+          <NoticeRow notice={notice} />
+        </ViewTransition>
       ))}
-    </div>
+    </ul>
   );
 }

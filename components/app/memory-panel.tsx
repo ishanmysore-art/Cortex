@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { ChevronDown } from "lucide-react";
 import { archiveMemory, addMemory } from "@/app/actions/memories";
 import { Button } from "@/components/ui/button";
 
@@ -29,45 +30,49 @@ export function MemoryPanel({ memories }: { memories: Memory[] }) {
   }
 
   return (
-    <aside className="rounded-xl border border-border bg-card p-4">
-      <h2 className="text-sm font-semibold">Memory</h2>
-      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-        Only memories you add here are used in future conversations. Remove them anytime.
-      </p>
-
-      <form ref={formRef} action={submit} className="mt-3 space-y-2">
-        <label className="sr-only" htmlFor="memory-content">Add a memory</label>
-        <textarea
-          id="memory-content"
-          name="content"
-          maxLength={1000}
-          rows={3}
-          disabled={isPending}
-          placeholder="e.g. I prefer concise answers."
-          className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-foreground disabled:opacity-50"
-        />
-        <Button type="submit" size="sm" disabled={isPending}>Save memory</Button>
-      </form>
-
-      {error && <p role="alert" className="mt-2 text-xs text-red-600">{error}</p>}
-
-      {memories.length > 0 && (
-        <ul className="mt-4 space-y-2 border-t border-border/60 pt-3">
-          {memories.map((memory) => (
-            <li key={memory.id} className="flex items-start justify-between gap-3 text-sm">
-              <span className="leading-relaxed text-muted-foreground">{memory.content}</span>
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => remove(memory.id)}
-                className="shrink-0 text-xs text-muted-foreground hover:text-red-600 disabled:opacity-50"
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </aside>
+    <details className="group mt-4 shrink-0 border-t border-border pt-2">
+      <summary className="flex min-h-11 list-none items-center gap-2 px-3 text-sm text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="h-4 w-4 -rotate-90 transition-transform group-open:rotate-0" aria-hidden />
+        Things to remember{memories.length > 0 && ` (${memories.length})`}
+      </summary>
+      <div className="max-h-[40vh] overflow-y-auto px-3 pb-2">
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Cortex uses these in every answer. Only what you add here is included.
+        </p>
+        {memories.length > 0 && (
+          <ul className="mt-2 divide-y divide-border">
+            {memories.map((memory) => (
+              <li key={memory.id} className="flex items-center justify-between gap-2 py-1 text-sm">
+                <span className="min-w-0 break-words">{memory.content}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Forget: ${memory.content}`}
+                  disabled={isPending}
+                  onClick={() => remove(memory.id)}
+                >
+                  Forget
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form ref={formRef} action={submit} className="mt-2 space-y-2">
+          <label className="sr-only" htmlFor="memory-content">Something to remember</label>
+          <textarea
+            id="memory-content"
+            name="content"
+            maxLength={1000}
+            rows={2}
+            required
+            disabled={isPending}
+            placeholder="I prefer short answers"
+            className="field-sizing-content min-h-16 w-full resize-none rounded-[10px] border border-control bg-surface px-3 py-2 text-base placeholder:text-muted-foreground focus:border-you disabled:opacity-50 md:text-sm"
+          />
+          <Button type="submit" variant="secondary" size="sm" disabled={isPending}>Remember this</Button>
+        </form>
+        {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
+      </div>
+    </details>
   );
 }

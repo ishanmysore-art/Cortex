@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 /** Rows shown before asking for the rest. */
-const COLLAPSED_ROWS = 5;
+const COLLAPSED_ROWS = 8;
+const MAX_DOTS = 12;
 
 export type KnowledgeStateItem = {
   conceptId: string;
@@ -37,75 +39,70 @@ export function KnowledgeStateList({ states }: { states: KnowledgeStateItem[] })
 
   if (states.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-foreground/65">
-        Nothing yet. Upload documents and ask questions, and Cortex will track how often each idea
-        shows up in your material and in its answers.
-      </div>
+      <p className="text-muted-foreground">Nothing yet. Ideas appear once Cortex has read a document.</p>
     );
   }
 
   return (
     <>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <caption className="sr-only">
-            Concepts, how often you have encountered them, and how often they have been cited
-          </caption>
-          <thead className="text-xs text-foreground/65">
-            <tr>
-              <th scope="col" className="py-2 pr-4 text-left font-medium">
-                Concept
+      <table className="w-full text-left">
+        <caption className="sr-only">Ideas, how often you have met them, and how often they were cited</caption>
+        <thead className="text-sm text-muted-foreground">
+          <tr className="border-b border-border">
+            <th scope="col" className="py-2 pr-4 font-normal">Idea</th>
+            <th scope="col" className="py-2 pr-4 font-normal">Met</th>
+            <th scope="col" className="py-2 pr-4 font-normal">Cited</th>
+            <th scope="col" className="hidden py-2 text-right font-normal sm:table-cell">Last met</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(showAll ? states : states.slice(0, COLLAPSED_ROWS)).map((state) => (
+            <tr key={state.conceptId} className="border-b border-border/60">
+              <th scope="row" className="w-1/2 py-3 pr-4 font-medium">
+                <Link href={`/dashboard/search?q=${encodeURIComponent(state.label)}`} className="underline-offset-4 hover:text-source hover:underline">
+                  {state.label}
+                </Link>
               </th>
-              <th scope="col" className="whitespace-nowrap py-2 pl-4 text-right font-medium">
-                Encountered
-              </th>
-              <th scope="col" className="whitespace-nowrap py-2 pl-4 text-right font-medium">
-                Cited
-              </th>
-              <th scope="col" className="whitespace-nowrap py-2 pl-4 text-right font-medium">
-                Last seen
-              </th>
+              <td className="py-3 pr-4">
+                <Dots
+                  count={state.encounterCount}
+                  title={`Met ${state.encounterCount} times in ${state.encounterDocumentCount} documents`}
+                  className="bg-source"
+                />
+              </td>
+              <td className="py-3 pr-4">
+                <Dots
+                  count={state.retrievalCount}
+                  title={`Cited ${state.retrievalCount} times in ${state.retrievalAnswerCount} answers`}
+                  className="bg-cortex"
+                />
+              </td>
+              <td className="hidden whitespace-nowrap py-3 text-right text-sm text-muted-foreground sm:table-cell">
+                {formatDate(state.lastEncounteredAt)}
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {(showAll ? states : states.slice(0, COLLAPSED_ROWS)).map((state) => (
-              <tr key={state.conceptId} className="border-t border-border/60">
-                <td className="py-2 pr-4">{state.label}</td>
-                <td className="whitespace-nowrap py-2 pl-4 text-right tabular-nums text-foreground/65">
-                  {state.encounterCount}
-                  <span className="ml-1 hidden text-xs sm:inline">
-                    ({state.encounterDocumentCount} doc
-                    {state.encounterDocumentCount === 1 ? "" : "s"})
-                  </span>
-                </td>
-                <td className="whitespace-nowrap py-2 pl-4 text-right tabular-nums text-foreground/65">
-                  {state.retrievalCount}
-                  {state.retrievalAnswerCount > 0 && (
-                    <span className="ml-1 hidden text-xs sm:inline">
-                      ({state.retrievalAnswerCount} answer
-                      {state.retrievalAnswerCount === 1 ? "" : "s"})
-                    </span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap py-2 pl-4 text-right text-xs text-foreground/65">
-                  {formatDate(state.lastEncounteredAt)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </table>
       {states.length > COLLAPSED_ROWS && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-3 mt-2"
-          aria-expanded={showAll}
-          onClick={() => setShowAll(!showAll)}
-        >
+        <Button variant="ghost" size="sm" className="-ml-3 mt-2" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
           {showAll ? "Show fewer" : `Show all ${states.length}`}
         </Button>
       )}
     </>
+  );
+}
+
+/** One dot per occasion, up to a point, with the number always beside them. */
+function Dots({ count, title, className }: { count: number; title: string; className: string }) {
+  return (
+    <span className="flex items-center gap-2" title={title}>
+      <span className="w-4 text-right text-sm tabular-nums text-muted-foreground">{count}</span>
+      <span aria-hidden className="hidden gap-1 sm:flex">
+        {Array.from({ length: Math.min(count, MAX_DOTS) }, (_, n) => (
+          <span key={n} className={`h-2 w-2 rounded-full ${className}`} />
+        ))}
+      </span>
+    </span>
   );
 }

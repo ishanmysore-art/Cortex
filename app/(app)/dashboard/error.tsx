@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { MessageScreen } from "@/components/app/message-screen";
 import { Button } from "@/components/ui/button";
 
 export default function DashboardError({
@@ -15,12 +16,8 @@ export default function DashboardError({
   }, [error]);
 
   return (
-    <main className="flex flex-1 flex-col items-center justify-center px-6 py-24 text-center">
-      <h1 className="text-lg font-semibold">Something went wrong</h1>
-      <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
-        Your data is safe. Please try loading this area again.
-      </p>
-      <Button type="button" className="mt-6" onClick={reset}>Try again</Button>
-    </main>
+    <MessageScreen title="That didn’t load" action={<Button type="button" onClick={reset}>Try again</Button>}>
+      Your notes are safe. Trying again usually fixes it.
+    </MessageScreen>
   );
 }

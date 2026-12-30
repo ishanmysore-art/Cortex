@@ -8,6 +8,7 @@ import {
   type EvidenceRow,
   type LinkRow,
 } from "@/lib/claims/belief-state";
+import type { DoubtLink } from "@/lib/claims/doubts";
 import type { PriorBelief } from "@/lib/claims/linker";
 import type {
   ClaimEvidenceRecord,
@@ -184,6 +185,35 @@ export async function listBeliefStates(
   } catch (error) {
     console.error("[claims] belief state failed:", error);
     return null;
+  }
+}
+
+/**
+ * Links from a statement to a belief it doubts. RLS scopes the read. Used only to
+ * lay out the page, so a failure returns none and every claim shows on its own.
+ */
+export async function listDoubtLinks(supabase: SupabaseClient): Promise<DoubtLink[]> {
+  try {
+    const rows = await fetchAll<{
+      from_claim_id: string;
+      to_claim_id: string;
+      relation: DoubtLink["relation"];
+    }>((from, to) =>
+      supabase
+        .from("claim_links")
+        .select("from_claim_id, to_claim_id, relation")
+        .neq("relation", "supports")
+        .order("id")
+        .range(from, to),
+    );
+    return rows.map((row) => ({
+      fromClaimId: row.from_claim_id,
+      toClaimId: row.to_claim_id,
+      relation: row.relation,
+    }));
+  } catch (error) {
+    console.error("[claims] doubt links failed:", error);
+    return [];
   }
 }
 

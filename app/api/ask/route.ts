@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import { NextResponse, after } from "next/server";
 import { raiseBeliefChecks, refreshInferences, syncMessageClaims } from "@/lib/claims";
+import { isOnlyAStatement, NOTED_REPLY } from "@/lib/claims/acknowledge";
 import { attachConceptAttribution } from "@/lib/concepts";
 import { refreshKnowledgeStates } from "@/lib/knowledge";
 import { refreshNotices } from "@/lib/notices";
@@ -12,6 +13,7 @@ import {
   ASK_INSTRUCTIONS,
   ASK_PROMPT_VERSION,
   GROUNDING_VERIFIER_INSTRUCTIONS,
+  NO_EVIDENCE_ANSWER,
   buildAskInput,
   buildPromptCacheKey,
   buildVerificationInput,
@@ -103,16 +105,21 @@ export async function POST(request: Request) {
     });
   };
 
-  // Explicit-claim extraction runs after the response, so it adds no latency to
-  // the answer, and never fails the request: a missed claim is recoverable by
-  // restating it, a broken Ask is not.
+  // Explicit-claim extraction runs alongside the answer and never fails the
+  // request: a missed claim is recoverable by restating it, a broken Ask is not.
+  // Only a plain statement with nothing found in the notes waits for it, below.
+  const claimSync = syncMessageClaims(supabase, {
+    userId: user.id,
+    messageId: userMessage.id,
+    content: question,
+  }).catch((error) => {
+    console.error("[ASK] claim extraction failed", error);
+    return null;
+  });
   after(async () => {
     try {
-      const result = await syncMessageClaims(supabase, {
-        userId: user.id,
-        messageId: userMessage.id,
-        content: question,
-      });
+      const result = await claimSync;
+      if (!result) return;
       // Only when this message actually contributed a claim; inference reads
       // claims, so nothing else can move it. Not surfaced anywhere — M5 is the
       // data model, not a proactive agent.
@@ -122,7 +129,7 @@ export async function POST(request: Request) {
         await raiseBeliefChecks(supabase, result.doubtedClaimIds);
       }
     } catch (error) {
-      console.error("[ASK] claim extraction failed", error);
+      console.error("[ASK] claim follow-up failed", error);
     }
   });
 
@@ -288,7 +295,13 @@ export async function POST(request: Request) {
       ? candidate
       : draft && draftGrounding.valid
         ? draft
-        : "I couldn't find evidence for this in the documents you've provided.";
+        : NO_EVIDENCE_ANSWER;
+    // Someone telling Cortex about themselves was not looking for evidence. Said
+    // only once it really has been recorded.
+    if (answer.includes(NO_EVIDENCE_ANSWER) && isOnlyAStatement(question)) {
+      const recorded = await claimSync;
+      if (recorded && recorded.claimsCreated + recorded.claimsReinforced > 0) answer = NOTED_REPLY;
+    }
     citations = citedSources(answer, evidenceSources);
     console.info("[ASK] answer prepared", { answerLength: answer.length, citationCount: citations.length });
   } catch (error) {

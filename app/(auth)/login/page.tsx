@@ -1,5 +1,7 @@
 import { LoginForm } from "@/components/auth/login-form";
 
+export const metadata = { title: "Sign in | Cortex" };
+
 export default async function LoginPage({
   searchParams,
 }: {
@@ -8,9 +10,9 @@ export default async function LoginPage({
   const { next } = await searchParams;
   return (
     <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
-      <p className="mt-2 text-sm text-muted">
-        Welcome back to Cortex.
+      <h1 className="font-display text-4xl font-semibold tracking-tight">Welcome back</h1>
+      <p className="mt-2 text-muted-foreground">
+        Sign in to pick up where you left off.
       </p>
       <div className="mt-8">
         <LoginForm next={next} />
