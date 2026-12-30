@@ -9,7 +9,7 @@ export type LayoutNode = {
 const COMPACT_BOX = { w: 32, h: 32 };
 /** Rough space each kind needs to stay readable, in square pixels. */
 const LABELLED_AREA = 13_000;
-const COMPACT_AREA = 2_600;
+const COMPACT_AREA = 3_600;
 export type LayoutEdge = { a: string; b: string; weight: number };
 /** Centre and size of the box each idea occupies, label included. */
 export type Placed = { id: string; x: number; y: number; w: number; h: number };
@@ -152,6 +152,19 @@ export function layoutGraph(
     });
     if (step > 120) separate();
   }
-  for (let pass = 0; pass < 200; pass += 1) separate();
+  // Settling gathers everything into a circle. With this much to show, the rest
+  // of the map is needed too, so it is stretched to fill it.
+  if (nodes.some((node) => node.isCompact)) {
+    for (const [at, length] of [["x", width], ["y", height]] as const) {
+      const order = [...placed].sort((p, q) => p[at] - q[at]);
+      // Half by position and half by rank, which evens out the crowded middle.
+      const low = order[0][at];
+      const span = Math.max(order[order.length - 1][at] - low, 1);
+      order.forEach((item, n) => {
+        item[at] = length * (0.03 + 0.94 * (((item[at] - low) / span) * 0.5 + (n / Math.max(order.length - 1, 1)) * 0.5));
+      });
+    }
+  }
+  for (let pass = 0; pass < 400; pass += 1) separate();
   return placed;
 }
