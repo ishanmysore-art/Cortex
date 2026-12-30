@@ -2,7 +2,7 @@
  * Links claims made before claim links existed. Apply the belief_links migration
  * first. Sends old messages to the claim model, so it costs API calls.
  *
- * Dry run (default) prints what it would link and writes nothing:
+ * Dry run (default) prints the claims and links it would add and writes nothing:
  *   npx tsx --env-file .env.local scripts/backfill-claim-links.ts
  * Then:
  *   npx tsx --env-file .env.local scripts/backfill-claim-links.ts --apply
@@ -29,6 +29,9 @@ async function main() {
       apply,
       onStep: (message, candidates) => {
         for (const candidate of candidates) {
+          if (!message.hasStatedObservation) {
+            console.log(`  ${message.created_at.slice(0, 10)} "${candidate.excerpt}" => ${candidate.claimType}: ${candidate.statement}`);
+          }
           for (const link of candidate.links ?? []) {
             console.log(`  ${message.created_at.slice(0, 10)} "${link.excerpt}" ${link.relation} ${link.targetClaimId}`);
           }
