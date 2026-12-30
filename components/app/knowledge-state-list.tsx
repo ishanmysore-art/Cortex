@@ -37,7 +37,7 @@ export function KnowledgeStateList({ states }: { states: KnowledgeStateItem[] })
 
   if (states.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-foreground/65">
+      <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
         Nothing yet. Upload documents and ask questions, and Cortex will track how often each idea
         shows up in your material and in its answers.
       </div>
@@ -51,7 +51,7 @@ export function KnowledgeStateList({ states }: { states: KnowledgeStateItem[] })
           <caption className="sr-only">
             Concepts, how often you have encountered them, and how often they have been cited
           </caption>
-          <thead className="text-xs text-foreground/65">
+          <thead className="text-xs text-muted-foreground">
             <tr>
               <th scope="col" className="py-2 pr-4 text-left font-medium">
                 Concept
@@ -71,14 +71,14 @@ export function KnowledgeStateList({ states }: { states: KnowledgeStateItem[] })
             {(showAll ? states : states.slice(0, COLLAPSED_ROWS)).map((state) => (
               <tr key={state.conceptId} className="border-t border-border/60">
                 <td className="py-2 pr-4">{state.label}</td>
-                <td className="whitespace-nowrap py-2 pl-4 text-right tabular-nums text-foreground/65">
+                <td className="whitespace-nowrap py-2 pl-4 text-right tabular-nums text-muted-foreground">
                   {state.encounterCount}
                   <span className="ml-1 hidden text-xs sm:inline">
                     ({state.encounterDocumentCount} doc
                     {state.encounterDocumentCount === 1 ? "" : "s"})
                   </span>
                 </td>
-                <td className="whitespace-nowrap py-2 pl-4 text-right tabular-nums text-foreground/65">
+                <td className="whitespace-nowrap py-2 pl-4 text-right tabular-nums text-muted-foreground">
                   {state.retrievalCount}
                   {state.retrievalAnswerCount > 0 && (
                     <span className="ml-1 hidden text-xs sm:inline">
@@ -87,7 +87,7 @@ export function KnowledgeStateList({ states }: { states: KnowledgeStateItem[] })
                     </span>
                   )}
                 </td>
-                <td className="whitespace-nowrap py-2 pl-4 text-right text-xs text-foreground/65">
+                <td className="whitespace-nowrap py-2 pl-4 text-right text-xs text-muted-foreground">
                   {formatDate(state.lastEncounteredAt)}
                 </td>
               </tr>

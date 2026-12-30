@@ -27,7 +27,7 @@ export function SearchResultCard({
       ? "bg-green-500/10 text-green-600"
       : relevancePercent >= 60
       ? "bg-yellow-500/10 text-yellow-600"
-      : "bg-muted text-muted-foreground";
+      : "bg-surface text-muted-foreground";
 
   return (
     <article className="group flex flex-col gap-3 rounded-xl border border-border bg-card p-5 transition-colors hover:border-foreground/20 hover:bg-surface">

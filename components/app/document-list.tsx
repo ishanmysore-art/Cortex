@@ -52,7 +52,7 @@ function DocumentRow({ doc, concepts }: { doc: Document; concepts: DocumentConce
 
   return (
     <div
-      className={`flex flex-col gap-3 sm:flex-row sm:items-center justify-between p-4 border rounded-lg bg-card transition-opacity ${
+      className={`flex flex-col gap-3 sm:flex-row sm:items-center justify-between p-4 border border-border rounded-lg bg-card transition-opacity ${
         isPending ? "opacity-50 pointer-events-none" : ""
       }`}
     >
@@ -75,7 +75,7 @@ function DocumentRow({ doc, concepts }: { doc: Document; concepts: DocumentConce
             })}
           </p>
           {doc.status === "failed" && doc.extraction_error && (
-            <p className="mt-1 max-w-md text-xs text-red-600 break-words" title={doc.extraction_error}>
+            <p className="mt-1 max-w-md text-xs text-destructive break-words" title={doc.extraction_error}>
               {doc.extraction_error}
             </p>
           )}
@@ -147,7 +147,7 @@ export function DocumentList({ documents, conceptsByDocument = {} }: DocumentLis
 
   if (documents.length === 0) {
     return (
-      <div className="text-sm text-muted-foreground p-8 border rounded-lg bg-muted/10 text-center">
+      <div className="text-sm text-muted-foreground p-8 border border-border rounded-lg bg-muted/10 text-center">
         No documents yet. Upload one above to get started.
       </div>
     );

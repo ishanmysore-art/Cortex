@@ -52,7 +52,7 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-foreground/65">
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <Lightbulb className="h-3.5 w-3.5" aria-hidden />
             {KIND_LABELS[notice.kind] ?? notice.kind}
           </p>
@@ -67,12 +67,12 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
             {notice.belief ? beliefQuestion(notice.belief.statement) : `${notice.confidenceMethod}.`}
           </p>
           {notice.belief && (
-            <p className="mt-1.5 text-xs text-foreground/65">
+            <p className="mt-1.5 text-xs text-muted-foreground">
               {notice.confidenceMethod}
             </p>
           )}
           {isAnswered && (
-            <p className="mt-1.5 text-xs text-foreground/65">Kept</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">Kept</p>
           )}
         </div>
 
@@ -120,7 +120,7 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
       </div>
 
       {error && (
-        <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+        <p role="alert" className="mt-2 text-xs text-destructive">
           {error}
         </p>
       )}

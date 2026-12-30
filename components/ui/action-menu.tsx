@@ -68,7 +68,7 @@ export function ActionMenu({
         aria-controls={isOpen ? panelId : undefined}
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-foreground/65 transition-colors hover:bg-surface-elevated hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden />
       </button>
@@ -88,12 +88,12 @@ export function ActionMenu({
               }}
               className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors hover:bg-foreground/10"
             >
-              <span className="mt-0.5 text-foreground/65" aria-hidden>
+              <span className="mt-0.5 text-muted-foreground" aria-hidden>
                 {item.icon}
               </span>
               <span>
                 <span className="block text-sm font-medium">{item.label}</span>
-                <span className="block text-xs text-foreground/65">{item.description}</span>
+                <span className="block text-xs text-muted-foreground">{item.description}</span>
               </span>
             </button>
           ))}

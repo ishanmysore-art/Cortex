@@ -57,7 +57,7 @@ export function DocumentUpload() {
         className={`flex flex-col items-center justify-center w-full h-48 border-2 border-dashed rounded-lg cursor-pointer transition-colors ${
           isDragging
             ? "border-primary bg-primary/5"
-          : "border-border/60 bg-muted/20 hover:bg-muted/40 focus-within:border-foreground"
+          : "border-border/60 bg-surface hover:bg-surface-elevated focus-within:border-foreground"
         } ${isUploading ? "pointer-events-none opacity-70" : ""}`}
       >
         <div className="flex flex-col items-center justify-center pt-5 pb-6">
