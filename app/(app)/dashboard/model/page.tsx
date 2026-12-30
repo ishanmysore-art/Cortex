@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { ClaimList, type ClaimListItem } from "@/components/app/claim-list";
 import { KnowledgeStateList } from "@/components/app/knowledge-state-list";
 import { NoticeList } from "@/components/app/notice-list";
-import { listClaimEvidence, listUserClaims } from "@/lib/claims";
+import { listBeliefStates, listClaimEvidence, listUserClaims } from "@/lib/claims";
 import { listKnowledgeStates } from "@/lib/knowledge";
 import { listNotices, markNoticesSurfaced } from "@/lib/notices";
 import { createClient } from "@/lib/supabase/server";
@@ -27,7 +27,16 @@ export default async function ModelPage() {
     claims.map((claim) => claim.id),
   );
   const { states } = await listKnowledgeStates(supabase, { limit: 50 });
-  const { notices } = await listNotices(supabase);
+  const beliefStates = await listBeliefStates(supabase);
+  const { notices: allNotices } = await listNotices(supabase);
+  // A question is shown only while it is still open: answered, or settled by
+  // something the user said since, it has nothing left to ask.
+  const notices = allNotices.filter(
+    (notice) =>
+      notice.kind !== "belief_check" ||
+      (notice.response === "pending" &&
+        beliefStates?.get(notice.payload.claimId as string)?.state === "contested"),
+  );
 
   // Recorded after the response, because "the user saw it" is a different fact
   // from "Cortex detected it" and only the pair makes a dismissal meaningful.
@@ -52,14 +61,20 @@ export default async function ModelPage() {
     lastStatedAt: claim.lastStatedAt,
     assertedBy: claim.assertedBy,
     confidence: claim.confidence,
-    confidenceMethod: claim.confidenceMethod,
+    // Written when the inference was made; no longer true once it is doubted.
+    confidenceMethod: ["contested", "closed"].includes(beliefStates?.get(claim.id)?.state ?? "")
+      ? claim.confidenceMethod.replace("; no contradicting claim", "")
+      : claim.confidenceMethod,
+    belief: beliefStates?.get(claim.id),
     evidenceCount: claim.evidenceCount,
     evidence: evidenceByClaim.get(claim.id) ?? [],
   }));
 
-  const active = items.filter((item) => item.status === "active" && item.assertedBy === "user");
-  const inferred = items.filter((item) => item.status === "active" && item.assertedBy === "cortex");
-  const closed = items.filter((item) => item.status !== "active");
+  const isHeld = (item: ClaimListItem) =>
+    item.status === "active" && item.belief?.state !== "closed";
+  const active = items.filter((item) => isHeld(item) && item.assertedBy === "user");
+  const inferred = items.filter((item) => isHeld(item) && item.assertedBy === "cortex");
+  const closed = items.filter((item) => !isHeld(item));
 
   return (
     <>
@@ -87,6 +102,13 @@ export default async function ModelPage() {
                 kind: notice.kind,
                 confidenceMethod: notice.confidenceMethod,
                 response: notice.response,
+                belief:
+                  notice.kind === "belief_check"
+                    ? {
+                        claimId: notice.payload.claimId as string,
+                        statement: notice.payload.statement as string,
+                      }
+                    : undefined,
               }))}
             />
           </section>

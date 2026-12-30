@@ -15,6 +15,11 @@ export const NOTICE_KINDS = [
   "concept_connection",
   /** One idea the user keeps meeting across separate documents over time. */
   "recurring_concept",
+  /**
+   * One neutral question about a belief the user has cast doubt on. Raised by
+   * `raise_belief_check`, once, and never argues for either answer.
+   */
+  "belief_check",
 ] as const;
 
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
@@ -55,6 +60,7 @@ export type NoticePayloads = {
     firstEncounteredAt: string | null;
     lastEncounteredAt: string | null;
   };
+  belief_check: { claimId: string; statement: string };
 };
 
 export type Notice = {
