@@ -272,7 +272,7 @@ function Turn({
   }
 
   return (
-    <article ref={ref} className="scroll-mt-16 border-b border-border py-10 last:border-b-0 lg:min-h-[40vh]">
+    <article ref={ref} className="scroll-mt-16 border-b border-border py-10 last:border-b-0 lg:last:min-h-[40vh]">
       {question && (
         <h2
           className={cn(
