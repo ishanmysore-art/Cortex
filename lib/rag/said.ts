@@ -1,7 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  asksAboutChange,
+  buildThreads,
+  describeStanding,
+  describeThread,
+  loadHistoryRows,
+  loadStatedReasons,
+  standingOn,
+  threadsAbout,
+  timeNamed,
+} from "@/lib/claims";
 import openai from "@/lib/openai/client";
 import type { RetrievedEvidence } from "@/lib/rag/retrieval";
-import { collectSaid, SAID_ID_PREFIX, saidTitle, type Said } from "@/lib/said";
+import { collectSaid, SAID_ID_PREFIX, saidDate, saidTitle, type Said } from "@/lib/said";
 
 const MAX_LOADED = 300;
 /** Up to this many are simply all given to the model. */
@@ -46,6 +57,36 @@ export async function retrieveSaid(supabase: SupabaseClient, message: { id: stri
     page_start: null,
     page_end: null,
   }));
+}
+
+/**
+ * For a question about how the user's view moved: each path as one source, so the
+ * order, the turning points and what ended are not left for the model to guess.
+ */
+export async function retrieveChanges(supabase: SupabaseClient, question: string): Promise<RetrievedEvidence[]> {
+  if (!asksAboutChange(question)) return [];
+  const now = new Date();
+  const rows = await loadHistoryRows(supabase);
+  const threads = threadsAbout(buildThreads(rows, now.toISOString()), question);
+  const reasons = await loadStatedReasons(supabase, threads);
+  const source = (id: string, at: string, content: string): RetrievedEvidence => ({
+    id: `${SAID_ID_PREFIX}${id}`,
+    document_id: "",
+    chunk_index: -1,
+    content: content.slice(0, 2_400),
+    similarity: 1,
+    document_title: saidTitle(at),
+    document_file_type: "",
+    page_start: null,
+    page_end: null,
+  });
+
+  const day = timeNamed(question, now)?.toISOString();
+  const held = day ? describeStanding(standingOn(rows, day, now.toISOString()), question, day, saidDate) : null;
+  return [
+    ...(day && held ? [source(`held:${day}`, day, held)] : []),
+    ...threads.map((thread) => source(`change:${thread.id}`, thread.movedAt, describeThread(thread, reasons, saidDate))),
+  ];
 }
 
 /** The most recent, and those nearest in meaning. */

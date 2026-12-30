@@ -20,11 +20,14 @@ const B = {
   remote: { id: "remote", claimType: "belief", statement: "User believes remote work is better than office work." },
   law: { id: "law", claimType: "goal", statement: "User wants to go to law school." },
   google: { id: "google", claimType: "goal", statement: "User wants to work at Google." },
+  tides: { id: "tides", claimType: "hypothesis", statement: "User suspects tides are just the moon pulling on the sea." },
+  tests: { id: "tests", claimType: "belief", statement: "User thinks unit tests are a waste of time." },
+  naps: { id: "naps", claimType: "open_question", statement: "User wonders whether naps help memory." },
 } satisfies Record<string, PriorBelief>;
 type Key = keyof typeof B;
 
 /** `action` is a contradiction with a completed action. Unlisted beliefs expect no link. */
-type Outcome = "supports" | "doubt" | "contradicts" | "action";
+type Outcome = "supports" | "settles" | "doubt" | "contradicts" | "action" | "revises";
 type Case = { say: string; expect: Partial<Record<Key, Outcome | Outcome[]>> };
 
 const TUNE: Case[] = [
@@ -46,7 +49,7 @@ const TUNE: Case[] = [
   { say: "I don't think law school is right for me anymore", expect: { law: ["doubt", "contradicts"] } },
   { say: "I'm not going to law school. I turned down my offer yesterday.", expect: { law: "action" } },
   { say: "I'm no longer interested in working at Google", expect: { google: "contradicts" } },
-  { say: "I think remote work is worse than I used to believe", expect: { remote: ["doubt", "contradicts"] } },
+  { say: "I think remote work is worse than I used to believe", expect: { remote: ["revises", "doubt", "contradicts"] } },
   { say: "I still believe remote work beats the office", expect: { remote: "supports" } },
   { say: "I'm wondering whether a PhD makes sense for me", expect: { phd: "doubt" } },
   { say: "I've stopped playing piano. I gave my keyboard away in March.", expect: { piano: "action" } },
@@ -61,6 +64,16 @@ const TUNE: Case[] = [
   { say: "ugh today was awful, I hate everything", expect: {} },
   { say: "I'm still planning to start a company next year", expect: { startup: "supports" } },
   { say: "I’m not starting a company", expect: { startup: "contradicts" } },
+  { say: "but it's just the moon pulling on the sea, which i did tell you", expect: { tides: "settles" } },
+  { say: "I'm sure tides are just the moon pulling on the sea", expect: { tides: "settles" } },
+  { say: "I used to think unit tests were a waste of time but now I think they save me hours", expect: { tests: "revises" } },
+  { say: "turns out unit tests are worth it, they caught two bugs today", expect: { tests: "revises" } },
+  { say: "I changed my mind about unit tests, I think they're worth it", expect: { tests: "revises" } },
+  { say: "I'm convinced naps help memory", expect: { naps: "settles" } },
+  { say: "maybe tides are caused by the wind", expect: {} },
+  { say: "I think integration tests are useful", expect: {} },
+  { say: "maybe naps are good for mood", expect: {} },
+  { say: "I changed my mind, I want to go to law school instead of doing a PhD", expect: { phd: "revises", law: ["supports"] } },
 ];
 
 const HOLDOUT: Case[] = [
@@ -84,10 +97,20 @@ const HOLDOUT: Case[] = [
   { say: "I don't want to go to the office tomorrow", expect: {} },
   { say: "Should I do a PhD or join a startup?", expect: {} },
   { say: "The author says she is done with research", expect: {} },
+  { say: "I was wrong about unit tests. I think they're the best habit I have.", expect: { tests: "revises" } },
+  { say: "actually tides are the moon and the sun pulling on the sea, not just the moon", expect: { tides: "revises" } },
+  { say: "I now believe office work is better than remote work", expect: { remote: "revises" } },
+  { say: "tides are just the moon pulling on the sea, like i said", expect: { tides: "settles" } },
+  { say: "I've realised naps do help memory", expect: { naps: "settles" } },
+  { say: "I still wonder whether naps help memory", expect: { naps: ["supports"] } },
+  { say: "maybe unit tests are fine for small projects", expect: { tests: ["doubt"] } },
+  { say: "I think tides are beautiful", expect: {} },
+  { say: "turns out the library closes at 9", expect: {} },
 ];
 
 function outcomeOf(relation: string, action: string | undefined): Outcome {
   if (relation === "supports") return "supports";
+  if (relation === "revises" || relation === "settles") return relation;
   if (relation === "casts_doubt_on") return "doubt";
   return action ? "action" : "contradicts";
 }
@@ -99,7 +122,7 @@ async function runCase(test: Case) {
   const got: Partial<Record<Key, Outcome>> = {};
   for (const link of candidates.flatMap((candidate) => candidate.links ?? [])) {
     const next = outcomeOf(link.relation, link.actionExcerpt);
-    const rank = ["supports", "doubt", "contradicts", "action"];
+    const rank = ["supports", "settles", "doubt", "contradicts", "action", "revises"];
     const key = link.targetClaimId as Key;
     if (!got[key] || rank.indexOf(next) > rank.indexOf(got[key])) got[key] = next;
   }
@@ -107,7 +130,7 @@ async function runCase(test: Case) {
   // say. Missed: it under-records, which a later message can repair.
   const harmful: string[] = [];
   const missed: string[] = [];
-  const strength: Record<Outcome, number> = { supports: 0, doubt: 1, contradicts: 2, action: 3 };
+  const strength: Record<Outcome, number> = { supports: 0, settles: 1, doubt: 1, contradicts: 2, action: 3, revises: 3 };
   for (const key of Object.keys(B) as Key[]) {
     const wanted = test.expect[key];
     const allowed = wanted === undefined ? [] : Array.isArray(wanted) ? wanted : [wanted];

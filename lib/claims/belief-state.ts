@@ -1,5 +1,5 @@
 /**
- * The state of a sustained interest, goal or belief.
+ * The state of anything the user can change their mind about.
  *
  * State is DERIVED, never stored: it is a pure function of what the user said,
  * the links between those statements, the user's own confirmations, and the date
@@ -8,16 +8,32 @@
  *   active    recent support, nothing unresolved against it
  *   contested evidence against it, not enough to close
  *   dormant   no recent evidence either way
- *   closed    enough evidence against it, or the user said so
+ *   closed    enough evidence against it, the user said so, or a newer view of
+ *             theirs took its place
  *
  * No signal here is a mood, a tone, or a time of day, and none may be added.
  */
 import { namesSameSpecific } from "@/lib/claims/grounding";
-import type { ClaimType } from "@/lib/claims/types";
+import {
+  doubtingClaimIds,
+  isDoubt,
+  isReplacing,
+  type ClaimLinkRelation,
+  type ClaimType,
+  type ReplacingRelation,
+} from "@/lib/claims/types";
 
 const DAY_MS = 86_400_000;
 
-export const BELIEF_CLAIM_TYPES = ["interest", "goal", "belief", "sustained_interest"] as const;
+export const BELIEF_CLAIM_TYPES = [
+  "interest",
+  "goal",
+  "belief",
+  "sustained_interest",
+  "hypothesis",
+  "preference",
+  "open_question",
+] as const;
 export type BeliefClaimType = (typeof BELIEF_CLAIM_TYPES)[number];
 
 export function isBeliefClaimType(value: unknown): value is BeliefClaimType {
@@ -33,6 +49,9 @@ export const DORMANT_AFTER_DAYS: Record<BeliefClaimType, number> = {
   interest: 180,
   sustained_interest: 180,
   belief: 365,
+  hypothesis: 180,
+  preference: 365,
+  open_question: 180,
 };
 
 export const CLOSING_RULE = {
@@ -73,14 +92,27 @@ export type DoubtEvidence = Occasion & {
 
 export type Confirmation = { kind: "ended" | "still_holds"; occurredAt: string };
 
+/** A newer statement that took this one's place. */
+export type Replacement = Occasion & { relation: ReplacingRelation };
+
 export type BeliefEvidence = {
   claimType: BeliefClaimType;
   support: Occasion[];
   doubts: DoubtEvidence[];
   confirmations: Confirmation[];
+  replacements?: Replacement[];
 };
 
-export type CloseReason = "user_confirmed" | "negation_with_action" | "specific_goal_negated" | "repeated_negation";
+export type CloseReason =
+  | "user_confirmed"
+  | "negation_with_action"
+  | "specific_goal_negated"
+  | "repeated_negation"
+  | "revised"
+  | "settled";
+
+/** A moment the belief ended or came back. */
+export type Transition = { at: string; closed: CloseReason | null };
 export type BeliefStateName = "active" | "contested" | "dormant" | "closed";
 
 export type BeliefState = {
@@ -90,6 +122,8 @@ export type BeliefState = {
   /** How many times it has closed and come back. */
   reopenCount: number;
   lastEvidenceAt: string | null;
+  /** Every time it ended or came back, oldest first. */
+  transitions: Transition[];
   /** Decayed count of independent occasions, as of the date asked about. */
   strength: number;
 };
@@ -138,7 +172,7 @@ export function requiredContradictions(
 
 export type ClosingDecision = {
   closes: boolean;
-  reason: Exclude<CloseReason, "user_confirmed"> | null;
+  reason: Exclude<CloseReason, "user_confirmed" | "revised" | "settled"> | null;
   required: number;
   requiredSpanDays: number;
 };
@@ -161,7 +195,8 @@ export type ClosingDecision = {
  *      belief's strength, measured when it was first contradicted so that simply
  *      waiting cannot lower it.
  *
- * A user's own confirmation also closes, and is handled by `deriveBeliefState`.
+ * A user's own confirmation also closes, and so does a view that takes this one's
+ * place. Both are handled by `deriveBeliefState`.
  */
 export function evaluateClosing(
   { support, doubts }: { support: Occasion[]; doubts: DoubtEvidence[] },
@@ -211,7 +246,8 @@ export function evaluateClosing(
 type Event =
   | { order: 0; at: number; support: Occasion }
   | { order: 1; at: number; doubt: DoubtEvidence }
-  | { order: 2; at: number; confirmation: Confirmation };
+  | { order: 2; at: number; replacement: Replacement }
+  | { order: 3; at: number; confirmation: Confirmation };
 
 /**
  * Replays the evidence in the order it was said.
@@ -223,40 +259,51 @@ export function deriveBeliefState(evidence: BeliefEvidence, asOf: string): Belie
   const events: Event[] = [
     ...evidence.support.map((support) => ({ order: 0 as const, at: time(support.occurredAt), support })),
     ...evidence.doubts.map((doubt) => ({ order: 1 as const, at: time(doubt.occurredAt), doubt })),
-    ...evidence.confirmations.map((confirmation) => ({
+    ...(evidence.replacements ?? []).map((replacement) => ({
       order: 2 as const,
+      at: time(replacement.occurredAt),
+      replacement,
+    })),
+    ...evidence.confirmations.map((confirmation) => ({
+      order: 3 as const,
       at: time(confirmation.occurredAt),
       confirmation,
     })),
   ]
     .filter((event) => event.at <= time(asOf))
-    // Same instant: support, then doubt, then the user's own word last.
+    // Same instant: support, then doubt, then the new view, then the user's own word.
     .sort((a, b) => a.at - b.at || a.order - b.order);
 
   const support: Occasion[] = [];
   let openDoubts: DoubtEvidence[] = [];
   let closed: { at: string; reason: CloseReason } | null = null;
-  let reopenCount = 0;
+  const transitions: Transition[] = [];
 
-  const affirm = () => {
-    if (closed) reopenCount += 1;
+  const affirm = (at: string) => {
+    if (closed) transitions.push({ at, closed: null });
     closed = null;
     openDoubts = [];
+  };
+  const close = (at: string, reason: CloseReason) => {
+    closed = { at, reason };
+    transitions.push({ at, closed: reason });
   };
 
   for (const event of events) {
     if (event.order === 0) {
       support.push(event.support);
-      affirm();
+      affirm(event.support.occurredAt);
     } else if (event.order === 1) {
       if (closed) continue;
       openDoubts.push(event.doubt);
       const { reason } = evaluateClosing({ support, doubts: openDoubts });
-      if (reason) closed = { at: event.doubt.occurredAt, reason };
+      if (reason) close(event.doubt.occurredAt, reason);
+    } else if (event.order === 2) {
+      if (!closed) close(event.replacement.occurredAt, event.replacement.relation === "revises" ? "revised" : "settled");
     } else if (event.confirmation.kind === "still_holds") {
-      affirm();
+      affirm(event.confirmation.occurredAt);
     } else if (!closed) {
-      closed = { at: event.confirmation.occurredAt, reason: "user_confirmed" };
+      close(event.confirmation.occurredAt, "user_confirmed");
     }
   }
 
@@ -270,7 +317,8 @@ export function deriveBeliefState(evidence: BeliefEvidence, asOf: string): Belie
     state: closure ? "closed" : quiet ? "dormant" : openDoubts.length > 0 ? "contested" : "active",
     closedAt: closure?.at ?? null,
     closeReason: closure?.reason ?? null,
-    reopenCount,
+    reopenCount: transitions.filter((item) => item.closed === null).length,
+    transitions,
     lastEvidenceAt: last === null ? null : new Date(last).toISOString(),
     strength: beliefStrength(support, asOf),
   };
@@ -292,7 +340,7 @@ export type EvidenceRow = {
 export type LinkRow = {
   from_claim_id: string;
   to_claim_id: string;
-  relation: "supports" | "casts_doubt_on" | "contradicts";
+  relation: ClaimLinkRelation;
   observation_id: string;
   occurred_at: string;
   excerpt: string;
@@ -338,11 +386,9 @@ export function deriveBeliefStates(
 ): Map<string, BeliefState> {
   const standing = new Set(claims.filter((c) => c.status === "active").map((c) => c.id));
   const counted = links.filter((link) => standing.has(link.from_claim_id));
-  const doubting = new Set(
-    counted.filter((link) => link.relation !== "supports").map((link) => link.from_claim_id),
-  );
+  const doubting = doubtingClaimIds(counted);
   const doubtObservations = new Set(
-    counted.filter((link) => link.relation !== "supports").map((link) => link.observation_id),
+    counted.filter((link) => isDoubt(link.relation)).map((link) => link.observation_id),
   );
   const statements = new Map(claims.map((claim) => [claim.id, claim.statement]));
   const persistent = new Set(
@@ -354,7 +400,7 @@ export function deriveBeliefStates(
   const byClaim = new Map<string, BeliefEvidence>();
   for (const claim of claims) {
     if (!isBeliefClaimType(claim.claimType) || doubting.has(claim.id)) continue;
-    byClaim.set(claim.id, { claimType: claim.claimType, support: [], doubts: [], confirmations: [] });
+    byClaim.set(claim.id, { claimType: claim.claimType, support: [], doubts: [], confirmations: [], replacements: [] });
   }
   for (const row of evidence) {
     const belief = byClaim.get(row.claim_id);
@@ -365,7 +411,8 @@ export function deriveBeliefStates(
   for (const row of counted) {
     const target = byClaim.get(row.to_claim_id);
     if (!target) continue;
-    if (row.relation === "supports") target.support.push(occasionOf(row));
+    if (isReplacing(row.relation)) target.replacements!.push({ ...occasionOf(row), relation: row.relation });
+    else if (!isDoubt(row.relation)) target.support.push(occasionOf(row));
     else {
       target.doubts.push({
         ...occasionOf(row),

@@ -2,7 +2,7 @@
 const BASE_FORMS: Record<string, string> = {
   wants: "want", needs: "need", hopes: "hope", plans: "plan", intends: "intend", aims: "aim",
   loves: "love", likes: "like", enjoys: "enjoy", prefers: "prefer", cares: "care",
-  thinks: "think", believes: "believe", feels: "feel", suspects: "suspect", doubts: "doubt",
+  thinks: "think", believes: "believe", feels: "feel", suspects: "suspect", doubts: "doubt", wonders: "wonder",
   works: "work", studies: "study",
 };
 

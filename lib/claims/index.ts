@@ -74,6 +74,20 @@ export {
   type BeliefStateName,
 } from "@/lib/claims/belief-state";
 
+export {
+  asksAboutChange,
+  buildThreads,
+  describeStanding,
+  describeThread,
+  standingOn,
+  stepLabel,
+  threadsAbout,
+  timeNamed,
+  type HistoryStep,
+  type Standing,
+  type Thread,
+} from "@/lib/claims/history";
+
 export { groupDoubts, type Doubt, type DoubtLink } from "@/lib/claims/doubts";
 
 export {
@@ -81,6 +95,8 @@ export {
   listClaimEvidence,
   listDoubtLinks,
   listUserClaims,
+  loadHistoryRows,
+  loadStatedReasons,
   raiseBeliefChecks,
   refreshInferences,
   toUserClaim,

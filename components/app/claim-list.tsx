@@ -62,6 +62,8 @@ const CLOSE_REASONS: Record<string, string> = {
   negation_with_action: "you said so and acted on it",
   specific_goal_negated: "you said you are not doing it",
   repeated_negation: "you said so on several separate occasions",
+  revised: "you changed your mind",
+  settled: "you made up your mind",
 };
 
 /** Said after the type. Statuses that are the user's own doing need no reason. */

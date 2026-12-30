@@ -1,10 +1,12 @@
 import { normalizeClaimStatement } from "@/lib/claims/canonical";
 import {
+  carriesStance,
   containingSentence,
   groundTrueTime,
   hasReportedSpeechMarker,
   hasStanceMarker,
   isStatementGrounded,
+  isTentative,
   locateExcerpt,
 } from "@/lib/claims/grounding";
 import {
@@ -20,7 +22,7 @@ import {
 } from "@/lib/claims/types";
 import openai from "@/lib/openai/client";
 
-export const CLAIM_PROMPT_VERSION = "claims-v2";
+export const CLAIM_PROMPT_VERSION = "claims-v3";
 
 export function claimModel() {
   return process.env.OPENAI_CLAIM_MODEL ?? process.env.OPENAI_CHAT_MODEL ?? "gpt-4o-mini";
@@ -36,14 +38,21 @@ Categories:
 - interest: "I'm interested in X", "I care about X"
 - preference: "I prefer X over Y"
 - open_question: "I'm trying to understand X", "I keep wondering whether X"
-- hypothesis: "I suspect X", stated as tentative
+- hypothesis: "I suspect X", "maybe X", "X, I guess": their own idea, stated as tentative
 - self_description: "I'm a researcher", "I'm new to this"
 
 An explicit ending or refusal is also a claim, in the category the thing itself would have: "I'm done with X", "I've stopped doing X", "I no longer want X".
 
+Many people type without "I". These are claims too:
+- "maybe tides are just gravity" is a hypothesis: "User suspects tides are just gravity."
+- "but it's just gravity, like I said" is a belief: "User thinks it is just gravity." Someone who points out that they already said something is standing by it.
+- "turns out tides are gravity" and "actually tides are gravity" are beliefs: "User thinks tides are gravity."
+
+When a person says what they used to think and what they think now, return only what they think NOW, and never a claim about what they used to think. "I used to think tides were wind but now I think they're gravity" is one belief: "User thinks tides are gravity." The excerpt is the part that states the present view, starting at its own "I" if it has one.
+
 Never return a claim for:
 - a question asking for information ("What's the difference between X and Y?")
-- a statement of fact about the world with no first-person stance ("Transformers are used in ChatGPT")
+- a statement of fact about the world with no first-person stance and none of the openings above ("Transformers are used in ChatGPT")
 - something the person read, saw, heard, or is relaying from a source ("I read a paper arguing X", "According to the docs, X"). Encountering an idea is not holding it.
 - a hypothetical, a joke, or a quotation of someone else
 - an instruction or request addressed to the assistant
@@ -138,7 +147,8 @@ export function groundClaimCandidates(
     }
 
     // Guard 1: the words must actually be in the message.
-    const span = locateExcerpt(messageContent, excerpt);
+    // Without the word that only joined it to what came before.
+    const span = locateExcerpt(messageContent, excerpt.replace(/^(?:because|but|and)\s+(?=\S+\s+\S)/i, ""));
     if (!span) {
       rejections.span_not_found += 1;
       continue;
@@ -154,14 +164,14 @@ export function groundClaimCandidates(
     }
 
     // Guard 2: the user must be visibly speaking for themselves.
-    if (!hasStanceMarker(sentence)) {
+    if (!hasStanceMarker(sentence) || !carriesStance(sentence, messageContent.slice(span.charStart, span.charEnd))) {
       rejections.no_stance_marker += 1;
       continue;
     }
 
     // Guard 4: a restatement may not say more than the user did. The claim is
     // kept, but in the user's own words.
-    if (!isStatementGrounded(normalized.statement, sentence)) {
+    if (!isStatementGrounded(normalized.statement, sentence, messageContent.slice(span.charStart, span.charEnd))) {
       normalized = normalizeClaimStatement(quoteUser(sentence));
       if (!normalized) {
         rejections.invalid_statement += 1;
@@ -169,11 +179,13 @@ export function groundClaimCandidates(
       }
     }
 
-    const key = `${item.claimType}:${normalized.canonicalKey}`;
+    // "maybe X" is not yet something they believe.
+    const claimType = item.claimType === "belief" && isTentative(sentence) ? "hypothesis" : item.claimType;
+    const key = `${claimType}:${normalized.canonicalKey}`;
     if (byKey.has(key)) continue;
 
     byKey.set(key, {
-      claimType: item.claimType,
+      claimType,
       statement: normalized.statement,
       canonicalKey: normalized.canonicalKey,
       // Sliced from the message, never taken from the model's echo.

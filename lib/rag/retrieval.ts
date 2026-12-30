@@ -154,7 +154,7 @@ export function selectDiverseChunks(
 
 export type PromptMessage = { role: "user" | "assistant"; content: string };
 
-export const ASK_PROMPT_VERSION = "ask-v4-maths";
+export const ASK_PROMPT_VERSION = "ask-v5-changes";
 
 /** OpenAI limits prompt_cache_key to 64 characters. */
 export function buildPromptCacheKey(stage: "draft" | "verify", conversationId: string) {
@@ -181,6 +181,7 @@ Grounding rules:
 - Do not invent facts, silently add general knowledge, or cite a topically related source as support.
 - What a document says and what the user said are different things. Write "You said" or "You mentioned" for the user's own words. They show what the user thinks, wants or did, not that something is true.
 - When the user has said different things over time, go by the latest and say that it changed.
+- A source headed "How the user's view changed" lists what they said in order. For a question about how their view changed, or what they used to think, tell it from there: what they first said and when, each turn and when, and where they stand now. For what they thought at some time, a source headed "What the user held on" that time already worked it out: answer from it, and say if it has changed since. Give a reason only if the source gives "Their reason". If it gives none, do not suggest one.
 - State direct evidence as what the document says. Label a broader conclusion as an interpretation, and only include it when the evidence reasonably supports it.
 - Do not calculate or infer a number unless the user explicitly asks for a calculation. For every numeric claim, use the value, metric, model, and dataset/experiment relationship exactly as shown in evidence.
 - Use citation markers in the exact form [n] immediately after every factual claim, including every time you say what the user said. Write [2], never "(SOURCE 2)". Cite only the provided source numbers. An answer without a marker is not usable.

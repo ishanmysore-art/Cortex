@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { extractClaimCandidates } from "@/lib/claims/extractor";
 import { linkClaimCandidates } from "@/lib/claims/linker";
 import { listPriorBeliefs } from "@/lib/claims/queries";
-import type { ClaimCandidate, ClaimSyncSummary } from "@/lib/claims/types";
+import { isDoubt, type ClaimCandidate, type ClaimSyncSummary } from "@/lib/claims/types";
 import { recordAiUsage } from "@/lib/observability";
 import openai from "@/lib/openai/client";
 
@@ -110,7 +110,7 @@ export async function syncMessageClaims(
       ...new Set(
         extraction.candidates
           .flatMap((candidate) => candidate.links ?? [])
-          .filter((link) => link.relation !== "supports")
+          .filter((link) => isDoubt(link.relation))
           .map((link) => link.targetClaimId),
       ),
     ],
