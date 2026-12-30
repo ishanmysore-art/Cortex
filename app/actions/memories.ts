@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { consumeRateLimit } from "@/lib/rate-limit";
+import { mapTyped } from "@/lib/concepts/typed";
 import { recordObservation } from "@/lib/observations";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_MEMORY_CHARS, validateTextInput } from "@/lib/validation";
@@ -45,6 +46,7 @@ export async function addMemory(formData: FormData) {
       target_memory_id: memory.id,
     });
     if (claimError) console.error("Failed to mirror memory into claims", claimError);
+    await mapTyped(supabase, user.id).catch((error) => console.error("Failed to map memory", error));
   });
 
   revalidatePath("/dashboard/ask");

@@ -3,6 +3,7 @@ import { NextResponse, after } from "next/server";
 import { raiseBeliefChecks, refreshInferences, syncMessageClaims } from "@/lib/claims";
 import { isOnlyAStatement } from "@/lib/claims/acknowledge";
 import { attachConceptAttribution } from "@/lib/concepts";
+import { mapTyped } from "@/lib/concepts/typed";
 import { refreshKnowledgeStates } from "@/lib/knowledge";
 import { refreshNotices } from "@/lib/notices";
 import openai from "@/lib/openai/client";
@@ -135,6 +136,10 @@ export async function POST(request: Request) {
       console.error("[ASK] claim follow-up failed", error);
     }
   });
+
+  // Started now rather than after the answer, so the map is ready when they look.
+  const mapping = mapTyped(supabase, user.id).catch((error) => console.error("[ASK] mapping the message failed", error));
+  after(() => mapping);
 
   let historyRows: Array<PromptMessage> = [];
   let said: Awaited<ReturnType<typeof retrieveSaid>> = [];

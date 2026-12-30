@@ -23,9 +23,10 @@ const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
  * What there is room to show: the best-connected, rather than a crush of all.
  *
  * Where documents would fill the map by themselves they lose their labels, so
- * the ideas that join them still fit.
+ * the ideas that join them still fit. What the user brought up lately keeps its
+ * place even when nothing connects to it yet.
  */
-export function fitGraph<T extends { id: string; label: string; kind?: "document" }>(
+export function fitGraph<T extends { id: string; label: string; kind?: "document"; typed?: { recency: number } }>(
   nodes: T[],
   edges: LayoutEdge[],
   { width, height }: { width: number; height: number },
@@ -38,8 +39,12 @@ export function fitGraph<T extends { id: string; label: string; kind?: "document
   }
   const ranked = [...nodes].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0));
   const documents = ranked.filter((node) => node.kind === "document");
-  const ideas = ranked.filter((node) => node.kind !== "document");
   const room = Math.max(6, Math.floor(area / LABELLED_AREA));
+  const lately = ranked
+    .filter((node) => node.typed)
+    .sort((a, b) => a.typed!.recency - b.typed!.recency)
+    .slice(0, Math.ceil(room / 2));
+  const ideas = [...lately, ...ranked.filter((node) => node.kind !== "document" && !lately.includes(node))];
   if (documents.length <= room / 2) return [...documents, ...ideas].slice(0, room);
   return [
     ...ideas.slice(0, Math.max(6, Math.floor(room / 2))),

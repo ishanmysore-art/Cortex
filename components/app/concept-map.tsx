@@ -47,9 +47,11 @@ export function ConceptMap({
     const ids = new Set(kept.map((node) => node.id));
     return { nodes: kept, edges: graph.edges.filter((edge) => ids.has(edge.a) && ids.has(edge.b)) };
   }, [graph, size]);
-  const isTrimmed = nodes.filter((node) => node.kind).length < graph.nodes.filter((node) => node.kind).length;
+  // A folder's map is about its documents; the other is about ideas.
+  const counted = (all: ConceptGraph["nodes"]) => all.filter((node) => node.kind).length || all.length;
+  const isTrimmed = counted(nodes) < counted(graph.nodes);
   const placed = useMemo(
-    // Leaves a line at the bottom to say so when some documents are not shown.
+    // Leaves a line at the bottom to say so when some are not shown.
     () => (size.width ? layoutGraph(nodes, edges, { ...size, height: size.height - (isTrimmed ? 26 : 0) }) : []),
     [nodes, edges, size, isTrimmed],
   );
@@ -204,8 +206,7 @@ export function ConceptMap({
     };
   }, [placed, edges, size]);
 
-  const documentCount = graph.nodes.filter((node) => node.kind === "document").length;
-  const shownDocuments = nodes.filter((node) => node.kind === "document").length;
+  const isOfDocuments = graph.nodes.some((node) => node.kind);
   const boxes = new Map(placed.map((item) => [item.id, item]));
 
   return (
@@ -216,7 +217,8 @@ export function ConceptMap({
           const box = boxes.get(node.id);
           if (!box) return null;
           const isDocument = node.kind === "document";
-          const dot = isDocument ? 15 : Math.min(9 + node.documents * 3, 22);
+          const isOnlyTyped = Boolean(node.typed) && node.documents === 0;
+          const dot = isDocument ? 15 : isOnlyTyped ? 12 : Math.min(9 + node.documents * 3, node.typed ? 18 : 22);
           return (
             <li key={node.id}>
               <button
@@ -242,9 +244,11 @@ export function ConceptMap({
                   <span
                     style={{ width: dot, height: dot }}
                     className={cn(
-                      isDocument ? "rounded-[4px]" : "rounded-full",
-                      "border-2 border-source transition-[background,scale] duration-200 ease-(--ease-spring) group-hover:scale-125",
-                      active === node.id || isDocument || node.answers > 0 ? "bg-source" : "bg-background",
+                      isDocument ? "rounded-[4px]" : isOnlyTyped ? "rotate-45 rounded-[2px]" : "rounded-full",
+                      node.typed && !isOnlyTyped && "outline-2 outline-offset-2 outline-you",
+                      isOnlyTyped ? "border-you bg-you" : "border-source",
+                      "border-2 transition-[background,scale] duration-200 ease-(--ease-spring) group-hover:scale-125",
+                      !isOnlyTyped && (active === node.id || isDocument || node.answers > 0 ? "bg-source" : "bg-background"),
                       active === node.id && "scale-125",
                     )}
                   />
@@ -252,6 +256,7 @@ export function ConceptMap({
                 <span className={cn("-mt-1 rounded bg-background px-1 text-center text-balance", isDocument && "font-medium text-foreground", node.isCompact && "pointer-events-none w-max max-w-48", node.isCompact && active !== node.id && "sr-only")}>
                   {isDocument && <span className="sr-only">Document: </span>}
                   {node.label}
+                  {node.typed && <span className="sr-only">, from you</span>}
                 </span>
               </button>
             </li>
@@ -260,7 +265,9 @@ export function ConceptMap({
       </ul>
       {size.width > 0 && isTrimmed && (
         <p className="absolute bottom-1 left-4 bg-background px-1 text-xs text-muted-foreground sm:left-8">
-          The {shownDocuments} best connected of {documentCount} documents
+          {isOfDocuments
+            ? `The ${counted(nodes)} best connected of ${counted(graph.nodes)} documents`
+            : `Showing ${counted(nodes)} of ${counted(graph.nodes)} ideas`}
         </p>
       )}
     </div>

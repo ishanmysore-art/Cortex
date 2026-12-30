@@ -89,7 +89,7 @@ export function PastQuestions({
           title={confirming === "all" ? "Delete every conversation?" : "Delete this conversation?"}
           description={`${
             confirming === "all" ? "All your questions and their answers" : `“${confirming.title}” and its answers`
-          } will be removed. This can't be undone. Goals and opinions you mentioned stay in Your model.`}
+          } will be removed, and ideas found only there leave your map. This can't be undone. Goals and opinions you mentioned stay in Your model.`}
           confirmLabel={confirming === "all" ? "Delete all" : "Delete it"}
           cancelLabel={confirming === "all" ? "Keep them" : undefined}
           onClose={() => setConfirming(null)}
