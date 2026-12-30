@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Funnel_Display, Funnel_Sans } from "next/font/google";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 
 const headline = Funnel_Display({ variable: "--font-headline", subsets: ["latin"] });

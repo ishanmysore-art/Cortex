@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { SearchResult } from "@/app/actions/search";
+import { Prose } from "@/components/app/prose";
 import { cn } from "@/lib/utils";
 
 /** Longer than this and the passage starts folded. */
@@ -15,9 +16,10 @@ export function SearchResultRow({ result, order }: { result: SearchResult; order
 
   return (
     <li className="animate-rise py-7" style={delay}>
-      <p className={cn("whitespace-pre-wrap break-words text-lg leading-relaxed", isLong && !isOpen && "line-clamp-4")}>
-        {result.content}
-      </p>
+      {/* Cut by height, with a fade: counting lines does not work across formulas. */}
+      <div className={cn(isLong && !isOpen && "max-h-44 overflow-hidden [mask-image:linear-gradient(to_bottom,black_65%,transparent)]")}>
+        <Prose text={result.content} className="space-y-3 text-lg leading-relaxed" />
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="min-w-0 break-words font-medium text-source">
           {result.document_title}

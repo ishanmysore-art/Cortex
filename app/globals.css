@@ -219,3 +219,11 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+/* KaTeX sets formulas larger, and spaces displayed ones for a page without its own rhythm. */
+.katex {
+  font-size: 1.12em;
+}
+.katex-display {
+  margin: 0;
+}
