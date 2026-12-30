@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Archive, RotateCcw, Undo2 } from "lucide-react";
+import { Archive, ChevronRight, CircleCheck, RotateCcw, Undo2 } from "lucide-react";
 import {
   archiveClaim,
   endClaim,
@@ -9,7 +9,9 @@ import {
   restoreClaim,
   retractClaim,
 } from "@/app/actions/claims";
+import { ActionMenu } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 type Evidence = {
   id: string;
@@ -75,6 +77,8 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
   const isClosed = claim.status !== "active";
   const isInferred = claim.assertedBy === "cortex";
   const hasEnded = !isClosed && claim.belief?.state === "closed";
+  const isHeld = !isClosed && !hasEnded;
+  const hasMenuOnly = isHeld && !isInferred && !claim.belief;
 
   function run(action: (id: string) => Promise<{ error?: string } | { success: true }>) {
     setError(null);
@@ -86,21 +90,36 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
 
   return (
     <article
-      className={`rounded-xl border bg-card p-4 ${
-        isInferred ? "border-dashed border-border" : "border-border"
-      } ${isPending ? "opacity-50" : ""}`}
+      className={cn(
+        "rounded-xl border p-5",
+        isHeld && !isInferred ? "border-border bg-surface" : "border-border/60",
+        isInferred && "border-dashed",
+        isPending && "opacity-50",
+      )}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div
+        className={cn(
+          "flex gap-3 sm:flex-row sm:items-start sm:justify-between",
+          hasMenuOnly ? "items-start justify-between" : "flex-col",
+        )}
+      >
         <div className="min-w-0">
           {/* An inferred claim must never be mistaken for something the user
               said, so it is labelled before it is read. */}
           {isInferred && (
-            <p className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            <p className="mb-1.5 text-xs font-medium text-foreground/65">
               Cortex inferred this · {Math.round(claim.confidence * 100)}% confidence
             </p>
           )}
-          <p className="text-sm leading-relaxed">{claim.statement}</p>
-          <p className="mt-1.5 text-xs text-muted-foreground">
+          <p
+            className={cn(
+              "text-pretty",
+              isHeld ? "text-lg font-medium leading-snug tracking-tight" : "text-base text-foreground/80",
+            )}
+          >
+            {claim.statement}
+          </p>
+          <p className="mt-1.5 text-xs text-foreground/65">
             {TYPE_LABELS[claim.claimType] ?? claim.claimType} ·{" "}
             {isInferred ? "From statements since " : "Stated "}
             {formatDate(claim.firstStatedAt)}
@@ -110,50 +129,90 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
           </p>
         </div>
 
-        <div className="flex shrink-0 gap-2">
-          {isClosed ? (
-            <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(restoreClaim)}>
-              <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore
-            </Button>
-          ) : hasEnded ? (
-            <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(reaffirmClaim)}>
-              <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Reopen
+        <div className="flex shrink-0 items-center justify-between gap-1">
+          {isClosed || hasEnded ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={isPending}
+              onClick={() => run(isClosed ? restoreClaim : reaffirmClaim)}
+            >
+              <RotateCcw className="mr-1.5 h-3.5 w-3.5" aria-hidden />{" "}
+              {isClosed ? "Restore" : "Reopen"}
             </Button>
           ) : (
             <>
-              {claim.belief && (
-                <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(endClaim)}>
-                  This ended
+              {/* An inference is Cortex's own guess, so saying it is wrong comes
+                  first. What the user said is more likely to have run its course. */}
+              {isInferred ? (
+                <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(retractClaim)}>
+                  Reject
                 </Button>
+              ) : (
+                claim.belief && (
+                  <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(endClaim)}>
+                    This ended
+                  </Button>
+                )
               )}
-              <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(archiveClaim)}>
-                <Archive className="mr-1.5 h-3.5 w-3.5" /> Archive
-              </Button>
-              <Button variant="secondary" size="sm" disabled={isPending} onClick={() => run(retractClaim)}>
-                <Undo2 className="mr-1.5 h-3.5 w-3.5" /> {isInferred ? "Reject" : "Not me"}
-              </Button>
+              <ActionMenu
+                label={`More actions for: ${claim.statement}`}
+                disabled={isPending}
+                items={[
+                  ...(isInferred && claim.belief
+                    ? [
+                        {
+                          label: "This ended",
+                          description: "It was true, but not any more.",
+                          icon: <CircleCheck className="h-4 w-4" />,
+                          onSelect: () => run(endClaim),
+                        },
+                      ]
+                    : []),
+                  {
+                    label: "Archive",
+                    description: "Set it aside. You can restore it later.",
+                    icon: <Archive className="h-4 w-4" />,
+                    onSelect: () => run(archiveClaim),
+                  },
+                  ...(isInferred
+                    ? []
+                    : [
+                        {
+                          label: "Not me",
+                          description: "Cortex got this wrong. You can restore it later.",
+                          icon: <Undo2 className="h-4 w-4" />,
+                          onSelect: () => run(retractClaim),
+                        },
+                      ]),
+                ]}
+              />
             </>
           )}
         </div>
       </div>
 
       {(claim.evidence.length > 0 || isInferred) && (
-        <details className="mt-3 rounded-lg border border-border/70 bg-surface/40 p-3 text-xs">
-          <summary className="cursor-pointer font-medium">
+        <details className="group mt-3 text-sm">
+          <summary className="-mx-1 inline-flex cursor-pointer list-none items-center gap-1 rounded-md px-1 py-1 text-xs text-foreground/65 transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              className="h-3.5 w-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+              aria-hidden
+            />
             Why Cortex has this ({claim.evidenceCount})
           </summary>
           {/* The reasoning is a sentence built from the evidence counts, not an
               opaque score, so it can be checked rather than trusted. */}
           {isInferred && (
-            <p className="mt-2 text-muted-foreground">{claim.confidenceMethod}</p>
+            <p className="mt-2 text-foreground/65">{claim.confidenceMethod}</p>
           )}
-          <ul className="mt-2 space-y-2">
+          <ul className="mt-2 space-y-3 border-l-2 border-border pl-4">
             {claim.evidence.map((item) => (
-              <li key={item.id} className="text-muted-foreground">
-                <span className="block text-[11px] uppercase tracking-wide">
+              <li key={item.id}>
+                <span className="block text-xs text-foreground/65">
                   You wrote · {formatDate(item.occurredAt)}
                 </span>
-                {item.excerpt && <q className="mt-0.5 block italic">{item.excerpt}</q>}
+                {item.excerpt && <q className="mt-0.5 block">{item.excerpt}</q>}
               </li>
             ))}
           </ul>
@@ -161,7 +220,7 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
       )}
 
       {error && (
-        <p role="alert" className="mt-2 text-xs text-red-600">
+        <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
           {error}
         </p>
       )}
@@ -172,7 +231,7 @@ function ClaimRow({ claim }: { claim: ClaimListItem }) {
 export function ClaimList({ claims }: { claims: ClaimListItem[] }) {
   if (claims.length === 0) {
     return (
-      <div className="rounded-lg border bg-muted/10 p-8 text-center text-sm text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-foreground/65">
         Cortex has not recorded anything you have explicitly said about your own thinking yet.
         Statements like &ldquo;I think…&rdquo;, &ldquo;I want to…&rdquo;, or &ldquo;I&rsquo;m
         trying to understand…&rdquo; in Ask are what it picks up.

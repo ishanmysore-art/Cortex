@@ -6,6 +6,7 @@ import { endClaim, reaffirmClaim } from "@/app/actions/claims";
 import { acceptNotice, dismissNotice } from "@/app/actions/notices";
 import { Button } from "@/components/ui/button";
 import { beliefQuestion } from "@/lib/notices/question";
+import { cn } from "@/lib/utils";
 
 export type NoticeItem = {
   id: string;
@@ -43,26 +44,35 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
 
   return (
     <article
-      className={`rounded-xl border border-border bg-card p-4 ${isPending ? "opacity-50" : ""}`}
+      className={cn(
+        "rounded-xl border p-5",
+        notice.belief ? "border-accent/50 bg-accent/5" : "border-border/60",
+        isPending && "opacity-50",
+      )}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <p className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            <Lightbulb className="h-3 w-3" />
+          <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-foreground/65">
+            <Lightbulb className="h-3.5 w-3.5" aria-hidden />
             {KIND_LABELS[notice.kind] ?? notice.kind}
           </p>
           {/* The notice IS its evidence: a counted statement about the user's
               own material, not a conclusion drawn from it. */}
-          <p className="text-sm leading-relaxed">
+          <p
+            className={cn(
+              "text-pretty",
+              notice.belief ? "text-lg font-medium leading-snug tracking-tight" : "text-sm leading-relaxed",
+            )}
+          >
             {notice.belief ? beliefQuestion(notice.belief.statement) : `${notice.confidenceMethod}.`}
           </p>
           {notice.belief && (
-            <p className="mt-1.5 text-xs text-muted-foreground">
+            <p className="mt-1.5 text-xs text-foreground/65">
               {notice.confidenceMethod}
             </p>
           )}
           {isAnswered && (
-            <p className="mt-1.5 text-xs text-muted-foreground">Kept</p>
+            <p className="mt-1.5 text-xs text-foreground/65">Kept</p>
           )}
         </div>
 
@@ -85,13 +95,14 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
               No, that&rsquo;s ended
             </Button>
             <Button
-              variant="secondary"
+              variant="ghost"
               size="sm"
+              className="w-8 px-0!"
               aria-label="Dismiss this question"
               disabled={isPending}
               onClick={() => run(dismissNotice)}
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4 shrink-0" aria-hidden />
             </Button>
           </div>
         )}
@@ -109,7 +120,7 @@ function NoticeRow({ notice }: { notice: NoticeItem }) {
       </div>
 
       {error && (
-        <p role="alert" className="mt-2 text-xs text-red-600">
+        <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
           {error}
         </p>
       )}
