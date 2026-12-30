@@ -2,9 +2,11 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronDown, Plus } from "lucide-react";
 import { Answer } from "@/components/app/answer";
 import { Composer } from "@/components/app/composer";
+import { PastQuestions } from "@/components/app/past-questions";
 import { Trace } from "@/components/brand/trace";
 import { Button } from "@/components/ui/button";
 import { takeQuestion } from "@/lib/ask-handoff";
@@ -40,6 +42,7 @@ type AskChatProps = {
 };
 
 export function AskChat({ initialConversationId, initialMessages, conversations, children }: AskChatProps) {
+  const router = useRouter();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const latest = useRef<HTMLElement>(null);
   const [conversationId, setConversationId] = useState(initialConversationId);
@@ -188,24 +191,18 @@ export function AskChat({ initialConversationId, initialMessages, conversations,
           </Button>
         </div>
         <div className={cn("min-h-0 flex-1 flex-col lg:flex", showPast ? "flex" : "hidden")}>
-          <nav aria-label="Past questions" className="mt-3 max-h-64 min-h-0 overflow-y-auto lg:max-h-none lg:flex-1">
-            {conversationList.map((conversation) => (
-              <Link
-                key={conversation.id}
-                href={`/dashboard/ask?conversation=${conversation.id}`}
-                aria-current={conversation.id === conversationId ? "true" : undefined}
-                title={conversation.title}
-                className={cn(
-                  "flex min-h-10 items-center border-l-2 px-3 text-sm transition-colors pointer-coarse:min-h-11",
-                  conversation.id === conversationId
-                    ? "border-you font-medium text-foreground"
-                    : "border-transparent text-muted-foreground hover:border-control hover:text-foreground",
-                )}
-              >
-                <span className="truncate">{conversation.title}</span>
-              </Link>
-            ))}
-          </nav>
+          <PastQuestions
+            conversations={conversationList}
+            currentId={conversationId}
+            disabled={isStreaming}
+            onDeleted={(target) => {
+              setConversationList((current) => (target === "all" ? [] : current.filter((item) => item.id !== target)));
+              // Replaced, so Back cannot lead to a conversation that is gone.
+              // One or the other: a refresh on top of a navigation stalls it.
+              if (target === "all" || target === conversationId) router.replace(`/dashboard/ask?new=${Date.now()}`);
+              else router.refresh();
+            }}
+          />
           {children}
         </div>
       </aside>

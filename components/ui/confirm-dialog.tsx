@@ -8,12 +8,14 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  cancelLabel = "Keep it",
   onConfirm,
   onClose,
 }: {
   title: string;
   description: string;
   confirmLabel: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -33,7 +35,7 @@ export function ConfirmDialog({
       <h2 id="confirm-title" className="font-display text-xl font-semibold tracking-tight">{title}</h2>
       <p id="confirm-description" className="mt-2 text-pretty leading-relaxed text-muted-foreground">{description}</p>
       <div className="mt-6 flex justify-end gap-2">
-        <Button variant="ghost" autoFocus onClick={() => ref.current?.close()}>Keep it</Button>
+        <Button variant="ghost" autoFocus onClick={() => ref.current?.close()}>{cancelLabel}</Button>
         <Button
           variant="danger"
           onClick={() => {
