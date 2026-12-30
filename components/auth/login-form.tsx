@@ -12,7 +12,7 @@ export function LoginForm({ next }: { next?: string }) {
   const [state, formAction, pending] = useActionState(login, initialAuthState);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} className="flex flex-col gap-5">
       <input type="hidden" name="next" value={next ?? "/dashboard"} />
       <div className="flex flex-col gap-2">
         <Label htmlFor="email">Email</Label>
@@ -20,7 +20,7 @@ export function LoginForm({ next }: { next?: string }) {
           id="email"
           name="email"
           type="email"
-          placeholder="you@berkeley.edu"
+          placeholder="you@example.com"
           required
           autoComplete="email"
         />
@@ -38,16 +38,16 @@ export function LoginForm({ next }: { next?: string }) {
       </div>
 
       {state.error && (
-        <p className="text-sm text-red-600">{state.error}</p>
+        <p role="alert" className="animate-pop text-sm text-destructive">{state.error}</p>
       )}
 
-      <Button type="submit" disabled={pending} className="mt-2 w-full">
+      <Button type="submit" disabled={pending} size="lg" className="mt-1 w-full">
         {pending ? "Signing in…" : "Sign in"}
       </Button>
 
-      <p className="text-center text-sm text-muted">
+      <p className="text-sm text-muted-foreground">
         No account?{" "}
-        <Link href="/signup" className="text-foreground underline-offset-4 hover:underline">
+        <Link href="/signup" className="font-medium text-foreground underline underline-offset-4 hover:text-you">
           Sign up
         </Link>
       </p>

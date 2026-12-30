@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { ClaimList, type ClaimListItem } from "@/components/app/claim-list";
 import { KnowledgeStateList } from "@/components/app/knowledge-state-list";
 import { NoticeList } from "@/components/app/notice-list";
+import { Page } from "@/components/app/page";
 import {
   groupDoubts,
   listBeliefStates,
@@ -14,15 +15,29 @@ import { listNotices, markNoticesSurfaced } from "@/lib/notices";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = {
-  title: "Your model — Cortex",
+  title: "Your model | Cortex",
   description: "What Cortex has recorded you explicitly saying, and the evidence for it.",
 };
 
 /** Evidence entries shown per claim. Enough to justify it, not a full history. */
 const EVIDENCE_PER_CLAIM = 3;
 
-function SectionCount({ value }: { value: number }) {
-  return <span className="ml-1 font-normal tabular-nums text-muted-foreground">{value}</span>;
+function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="mt-16">
+      <h2 className="font-display text-2xl font-semibold tracking-tight">{title}</h2>
+      {description && <p className="mt-1.5 max-w-prose text-pretty leading-relaxed text-muted-foreground">{description}</p>}
+      <div className="mt-6">{children}</div>
+    </section>
+  );
 }
 
 export default async function ModelPage() {
@@ -99,28 +114,24 @@ export default async function ModelPage() {
   const inferred = listed.filter((item) => isHeld(item) && item.assertedBy === "cortex");
   const closed = listed.filter((item) => !isHeld(item));
 
-  return (
-    <>
-      <header className="border-b border-border/60 px-6 py-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Your model</h1>
-        <p className="mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
-          What Cortex has recorded you explicitly saying, and the evidence for each. Nothing here
-          is inferred — if something is wrong, remove it.
-        </p>
-      </header>
+  // Questions first: they are the only thing here waiting on the user.
+  const sortedNotices = [...notices].sort(
+    (a, b) => Number(b.kind === "belief_check") - Number(a.kind === "belief_check"),
+  );
 
-      <main className="mx-auto w-full max-w-3xl space-y-12 px-6 py-8">
-        {notices.length > 0 && (
-          <section>
-            <h2 className="text-base font-semibold tracking-tight">
-              Cortex noticed <SectionCount value={notices.length} />
-            </h2>
-            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
-              Counted patterns in your own material — not conclusions about what you know.
-              Telling Cortex a notice was not useful removes it for good.
-            </p>
+  return (
+    <Page>
+      <div className="mx-auto w-full max-w-5xl px-4 pb-24 pt-10 sm:px-8">
+        <h1 className="font-display text-4xl font-semibold tracking-tight">Your model</h1>
+        <p className="mt-2 max-w-prose text-pretty text-muted-foreground">
+          What you&rsquo;ve told Cortex you want, think and care about, in your words. If something is wrong or has
+          changed, say so here.
+        </p>
+
+        {sortedNotices.length > 0 && (
+          <div className="mt-8">
             <NoticeList
-              notices={notices.map((notice) => ({
+              notices={sortedNotices.map((notice) => ({
                 id: notice.id,
                 kind: notice.kind,
                 confidenceMethod: notice.confidenceMethod,
@@ -134,56 +145,35 @@ export default async function ModelPage() {
                     : undefined,
               }))}
             />
-          </section>
+          </div>
         )}
 
-        <section>
-          <h2 className="text-base font-semibold tracking-tight">
-            Currently held <SectionCount value={active.length} />
-          </h2>
-          <div className="mt-4">
-            <ClaimList claims={active} />
-          </div>
-        </section>
+        <Section title="Where you stand now">
+          <ClaimList claims={active} />
+        </Section>
 
         {inferred.length > 0 && (
-          <section>
-            <h2 className="text-base font-semibold tracking-tight">
-              What Cortex has inferred <SectionCount value={inferred.length} />
-            </h2>
-            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
-              Cortex worked these out from things you said on separate occasions — you did not
-              state them directly. Each shows the reasoning and the statements behind it. Reject
-              anything wrong; a rejection is permanent and Cortex will not infer it again.
-            </p>
+          <Section
+            title="What Cortex worked out"
+            description="You never said these directly. Cortex put them together from things you said at different times. If you reject one, it won't be suggested again."
+          >
             <ClaimList claims={inferred} />
-          </section>
+          </Section>
         )}
-
-        <section>
-          <h2 className="text-base font-semibold tracking-tight">
-            Ideas in your material <SectionCount value={states.length} />
-          </h2>
-          <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
-            How often each idea appears in what you have added, and how often Cortex has cited it
-            when answering you. Counts only — Cortex draws no conclusion from these about how well
-            you know anything.
-          </p>
-          <KnowledgeStateList states={states} />
-        </section>
 
         {closed.length > 0 && (
-          <section>
-            <h2 className="text-base font-semibold tracking-tight">
-              No longer held <SectionCount value={closed.length} />
-            </h2>
-            <p className="mb-4 mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
-              Kept on purpose. That your thinking changed is part of your intellectual history.
-            </p>
+          <Section title="What has changed" description="Kept on purpose. How your thinking moved is part of the record.">
             <ClaimList claims={closed} />
-          </section>
+          </Section>
         )}
-      </main>
-    </>
+
+        <Section
+          title="Ideas you've met"
+          description="One dot for each time an idea came up in your documents, and one for each time Cortex cited it. It counts encounters, not how well you know something."
+        >
+          <KnowledgeStateList states={states} />
+        </Section>
+      </div>
+    </Page>
   );
 }

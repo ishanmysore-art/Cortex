@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   experimental: {
+    viewTransition: true,
     serverActions: {
       // Uploads are validated server-side at 10 MB. Keep this aligned with MAX_UPLOAD_BYTES.
       bodySizeLimit: "11mb",

@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { Sidebar } from "@/components/app/sidebar";
+import { TopBar } from "@/components/app/top-bar";
 
 export default async function AppLayout({
   children,
@@ -17,9 +17,9 @@ export default async function AppLayout({
   }
 
   return (
-    <div className="flex min-h-full flex-col md:flex-row">
-      <Sidebar email={user.email ?? ""} />
-      <div className="flex flex-1 flex-col">{children}</div>
+    <div className="flex min-h-dvh flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+      <TopBar email={user.email ?? ""} />
+      {children}
     </div>
   );
 }

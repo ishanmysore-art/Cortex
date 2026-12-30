@@ -6,7 +6,7 @@ import { MoreHorizontal } from "lucide-react";
 export type ActionMenuItem = {
   label: string;
   /** What choosing it does, for actions whose name alone is ambiguous. */
-  description: string;
+  description?: string;
   icon: ReactNode;
   onSelect: () => void;
 };
@@ -21,8 +21,13 @@ export function ActionMenu({
   label,
   items,
   disabled,
+  trigger: face,
+  heading,
 }: {
   label: string;
+  /** What the button shows. Three dots unless given. */
+  trigger?: ReactNode;
+  heading?: string;
   items: ActionMenuItem[];
   disabled?: boolean;
 }) {
@@ -68,15 +73,16 @@ export function ActionMenu({
         aria-controls={isOpen ? panelId : undefined}
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-elevated hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+        className="inline-flex h-9 min-w-9 items-center justify-center rounded-[10px] text-muted-foreground transition duration-150 hover:bg-foreground/5 hover:text-foreground active:scale-95 disabled:pointer-events-none disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:min-w-11"
       >
-        <MoreHorizontal className="h-4 w-4" aria-hidden />
+        {face ?? <MoreHorizontal className="h-5 w-5" aria-hidden />}
       </button>
       {isOpen && (
         <div
           id={panelId}
-          className="absolute right-0 top-full z-20 mt-1 w-64 rounded-xl border border-border bg-surface-elevated p-1 shadow-lg"
+          className="absolute right-0 top-full z-20 mt-1 w-72 origin-top-right animate-pop rounded-xl border border-border bg-surface-elevated p-1 shadow-xl shadow-black/15"
         >
+          {heading && <p className="truncate px-3 pb-1 pt-2 text-sm text-muted-foreground">{heading}</p>}
           {items.map((item) => (
             <button
               key={item.label}
@@ -86,14 +92,16 @@ export function ActionMenu({
                 trigger.current?.focus();
                 item.onSelect();
               }}
-              className="flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors hover:bg-foreground/10"
+              className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-foreground/5"
             >
               <span className="mt-0.5 text-muted-foreground" aria-hidden>
                 {item.icon}
               </span>
               <span>
                 <span className="block text-sm font-medium">{item.label}</span>
-                <span className="block text-xs text-muted-foreground">{item.description}</span>
+                {item.description && (
+                  <span className="block text-sm text-muted-foreground">{item.description}</span>
+                )}
               </span>
             </button>
           ))}

@@ -1,9 +1,15 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Loader2, Plus, Send } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ChevronDown, Plus } from "lucide-react";
+import { Answer } from "@/components/app/answer";
+import { Composer } from "@/components/app/composer";
+import { Trace } from "@/components/brand/trace";
 import { Button } from "@/components/ui/button";
+import { takeQuestion } from "@/lib/ask-handoff";
+import { cn } from "@/lib/utils";
+import { scrollBehavior } from "@/lib/viz/motion";
 
 type Citation = {
   citationIndex: number;
@@ -19,6 +25,8 @@ type ChatMessage = {
   content: string;
   status: "streaming" | "completed" | "failed";
   citations: Citation[];
+  /** Arrived while the page was open, so it is revealed rather than just there. */
+  isNew?: boolean;
 };
 
 type Conversation = { id: string; title: string };
@@ -27,30 +35,23 @@ type AskChatProps = {
   initialConversationId: string | null;
   initialMessages: ChatMessage[];
   conversations: Conversation[];
+  /** Sits under the list of past questions. */
+  children?: ReactNode;
 };
 
-export function AskChat({ initialConversationId, initialMessages, conversations }: AskChatProps) {
-  const router = useRouter();
+export function AskChat({ initialConversationId, initialMessages, conversations, children }: AskChatProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+  const latest = useRef<HTMLElement>(null);
   const [conversationId, setConversationId] = useState(initialConversationId);
   const [messages, setMessages] = useState(initialMessages);
   const [conversationList, setConversationList] = useState(conversations);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [showPast, setShowPast] = useState(false);
 
-  function newConversation() {
-    setConversationId(null);
-    setMessages([]);
-    setError(null);
-    router.push("/dashboard/ask");
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const question = draft.trim();
-    if (!question || isStreaming) return;
+  async function ask(question: string) {
+    if (isStreaming) return;
 
     const temporaryUserId = `user-${crypto.randomUUID()}`;
     const temporaryAssistantId = `assistant-${crypto.randomUUID()}`;
@@ -59,7 +60,7 @@ export function AskChat({ initialConversationId, initialMessages, conversations 
     setMessages((current) => [
       ...current,
       { id: temporaryUserId, role: "user", content: question, status: "completed", citations: [] },
-      { id: temporaryAssistantId, role: "assistant", content: "", status: "streaming", citations: [] },
+      { id: temporaryAssistantId, role: "assistant", content: "", status: "streaming", citations: [], isNew: true },
     ]);
     setDraft("");
 
@@ -107,6 +108,8 @@ export function AskChat({ initialConversationId, initialMessages, conversations 
             setConversationList((current) => current.some((item) => item.id === payload.conversationId)
               ? current
               : [{ id: payload.conversationId!, title: question.slice(0, 80) }, ...current]);
+            // So a reload, or coming back, returns to this conversation.
+            window.history.replaceState(null, "", `/dashboard/ask?conversation=${payload.conversationId}`);
           }
 
           if (payload.type === "delta" && payload.text) {
@@ -140,105 +143,201 @@ export function AskChat({ initialConversationId, initialMessages, conversations 
       setMessages((current) => current.map((message) =>
         message.id === temporaryAssistantId ? { ...message, status: "failed" } : message,
       ));
+      // Never make anyone type a question twice.
+      setDraft((current) => current || question);
     } finally {
       setIsStreaming(false);
     }
   }
 
-  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      if (!isStreaming && draft.trim()) formRef.current?.requestSubmit();
-    }
+  const askNow = useRef(ask);
+  useEffect(() => {
+    askNow.current = ask;
+  });
+  // A question sent from Home or the command bar is asked on arrival.
+  useEffect(() => {
+    const question = takeQuestion();
+    if (question) void askNow.current(question);
+    else if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  const count = messages.length;
+  useEffect(() => {
+    if (count > 0) latest.current?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+  }, [count]);
+
+  const turns: Array<{ question: ChatMessage | null; answer: ChatMessage | null }> = [];
+  for (const message of messages) {
+    if (message.role === "user") turns.push({ question: message, answer: null });
+    else if (turns.length > 0 && !turns[turns.length - 1].answer) turns[turns.length - 1].answer = message;
+    else turns.push({ question: null, answer: message });
   }
 
   return (
-    <section className="grid min-h-[calc(100vh-89px)] grid-cols-1 lg:grid-cols-[13rem_minmax(0,1fr)]">
-      <aside className="border-b border-border/60 p-3 sm:p-4 lg:border-b-0 lg:border-r">
-        <Button type="button" variant="secondary" size="sm" onClick={newConversation} className="w-full justify-start gap-2">
-          <Plus className="h-4 w-4" /> New conversation
-        </Button>
-        {conversationList.length > 0 && (
-          <nav className="mt-3 flex max-h-32 flex-col overflow-y-auto space-y-1 lg:max-h-none" aria-label="Conversations">
+    <div className="grid flex-1 grid-cols-1 grid-rows-[auto_1fr] lg:grid-rows-1 lg:grid-cols-[17rem_minmax(0,1fr)]">
+      <aside className="border-b border-border px-4 py-3 lg:sticky lg:top-16 lg:flex lg:h-[calc(100dvh-4rem)] lg:flex-col lg:border-b-0 lg:border-r lg:py-6">
+        <div className="flex items-center gap-2 lg:block">
+          <Button asChild variant="secondary" size="sm" className="lg:w-full">
+            <Link href={`/dashboard/ask?new=${count}-${conversationId ?? ""}`}>
+              <Plus className="h-4 w-4" aria-hidden /> New question
+            </Link>
+          </Button>
+          <Button variant="ghost" size="sm" className="lg:hidden" aria-expanded={showPast} onClick={() => setShowPast(!showPast)}>
+            Past questions
+            <ChevronDown className={cn("h-4 w-4 transition-transform", showPast && "rotate-180")} aria-hidden />
+          </Button>
+        </div>
+        <div className={cn("min-h-0 flex-1 flex-col lg:flex", showPast ? "flex" : "hidden")}>
+          <nav aria-label="Past questions" className="mt-3 max-h-64 min-h-0 overflow-y-auto lg:max-h-none lg:flex-1">
             {conversationList.map((conversation) => (
-              <button
+              <Link
                 key={conversation.id}
-                type="button"
-                onClick={() => router.push(`/dashboard/ask?conversation=${conversation.id}`)}
-                className={`w-full truncate rounded-md px-2 py-1.5 text-left text-xs ${conversation.id === conversationId ? "bg-surface font-medium text-foreground" : "text-muted-foreground hover:bg-surface"}`}
+                href={`/dashboard/ask?conversation=${conversation.id}`}
+                aria-current={conversation.id === conversationId ? "true" : undefined}
                 title={conversation.title}
+                className={cn(
+                  "flex min-h-10 items-center border-l-2 px-3 text-sm transition-colors pointer-coarse:min-h-11",
+                  conversation.id === conversationId
+                    ? "border-you font-medium text-foreground"
+                    : "border-transparent text-muted-foreground hover:border-control hover:text-foreground",
+                )}
               >
-                {conversation.title}
-              </button>
+                <span className="truncate">{conversation.title}</span>
+              </Link>
             ))}
           </nav>
-        )}
+          {children}
+        </div>
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <div className="flex-1 space-y-6 p-3 sm:p-6" aria-live="off">
-          {messages.length === 0 ? (
-            <div className="mx-auto mt-12 sm:mt-16 max-w-lg text-center">
-              <h2 className="text-lg font-semibold">Ask your notes</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Answers are grounded in your ready documents. Add memories explicitly when you want them carried into future chats.
+        <h1 className="sr-only">Ask</h1>
+        <div className="flex-1 px-4 pb-10 sm:px-8 lg:px-12">
+          {turns.length === 0 ? (
+            <div className="flex min-h-[45vh] max-w-2xl flex-col justify-end pb-4">
+              <h2 className="animate-rise font-display text-4xl font-semibold tracking-tight">Ask anything you&rsquo;ve written down</h2>
+              <p className="mt-3 max-w-prose animate-rise text-pretty text-lg leading-relaxed text-muted-foreground [animation-delay:80ms]">
+                Answers come only from your documents, and show the passages they used. Goals and opinions you mention
+                along the way are kept in Your model.
               </p>
             </div>
-          ) : messages.map((message) => <MessageBubble key={message.id} message={message} />)}
+          ) : (
+            turns.map((turn, n) => (
+              <Turn key={turn.question?.id ?? turn.answer?.id} {...turn} ref={n === turns.length - 1 ? latest : undefined} />
+            ))
+          )}
         </div>
 
-        <form ref={formRef} onSubmit={submit} className="border-t border-border/60 bg-background p-3 sm:p-4">
-          <div className="mx-auto flex max-w-3xl gap-2">
-            <label className="sr-only" htmlFor="ask-input">Ask your notes</label>
-            <textarea
-              ref={inputRef}
-              id="ask-input"
-              rows={2}
-              maxLength={6000}
-              disabled={isStreaming}
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] border-t border-border bg-background px-4 py-3 sm:px-8 md:bottom-0 lg:px-12 lg:py-5">
+          <div className="max-w-3xl">
+            {error && <p role="alert" className="mb-2 animate-pop text-sm text-destructive">{error} Your question is still here if you want to try again.</p>}
+            <Composer
+              inputRef={inputRef}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={handleComposerKeyDown}
-              placeholder="Ask a question about your notes…"
-              aria-describedby="ask-keyboard-hint"
-              className="min-h-11 flex-1 resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-foreground disabled:opacity-50"
+              onChange={setDraft}
+              onSend={(question) => {
+                setDraft("");
+                void ask(question);
+              }}
+              busy={isStreaming}
+              placeholder={turns.length > 0 ? "Ask a follow-up" : "What do my notes say about…"}
             />
-            <Button type="submit" disabled={isStreaming || !draft.trim()} aria-label="Send question" className="self-end">
-              {isStreaming ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            </Button>
+            <p className="sr-only" aria-live="polite">{isStreaming ? "Reading your notes" : ""}</p>
           </div>
-          <p id="ask-keyboard-hint" className="mx-auto mt-2 max-w-3xl text-xs text-muted-foreground">
-            Press Enter to send. Use Shift+Enter for a new line.
-          </p>
-          {error && <p role="alert" className="mx-auto mt-2 max-w-3xl text-sm text-red-600">{error}</p>}
-          <p className="sr-only" aria-live="polite">{isStreaming ? "Generating answer" : ""}</p>
-        </form>
+        </div>
       </div>
-    </section>
+    </div>
   );
 }
 
-function MessageBubble({ message }: { message: ChatMessage }) {
+/** One question and its answer, set as a page to read rather than chat bubbles. */
+function Turn({
+  question,
+  answer,
+  ref,
+}: {
+  question: ChatMessage | null;
+  answer: ChatMessage | null;
+  ref?: React.Ref<HTMLElement>;
+}) {
+  const sources = useRef(new Map<number, HTMLLIElement>());
+
+  function showSource(index: number) {
+    const element = sources.current.get(index);
+    if (!element) return;
+    element.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
+    element.style.animation = "none";
+    void element.offsetWidth;
+    element.style.animation = "flash 1.4s ease-out";
+  }
+
   return (
-    <article className={`mx-auto max-w-3xl ${message.role === "user" ? "pl-4 sm:pl-12" : "pr-4 sm:pr-12"}`}>
-      <p className="mb-1 text-xs font-medium capitalize text-muted-foreground">{message.role}</p>
-      <div className={`whitespace-pre-wrap rounded-xl px-4 py-3 text-sm leading-relaxed ${message.role === "user" ? "bg-surface" : "border border-border bg-card"}`}>
-        {message.content || (message.status === "streaming" ? "Thinking…" : "No answer was generated.")}
-      </div>
-      {message.status === "failed" && <p className="mt-2 text-xs text-red-600">This response was interrupted. You can retry your question.</p>}
-      {message.citations.length > 0 && (
-        <details className="mt-3 rounded-lg border border-border/70 bg-surface/40 p-3 text-xs" open>
-          <summary className="cursor-pointer font-medium">Sources</summary>
-          <ol className="mt-2 space-y-3">
-            {message.citations.map((citation) => (
-              <li key={citation.citationIndex} className="leading-relaxed text-muted-foreground">
-                <span className="font-medium text-foreground">[{citation.citationIndex}] {citation.documentTitle}</span>
-                {citation.pageStart && <span> · page {citation.pageStart}{citation.pageEnd && citation.pageEnd !== citation.pageStart ? `–${citation.pageEnd}` : ""}</span>}
-                <p className="mt-1 whitespace-pre-wrap">{citation.excerpt}</p>
-              </li>
-            ))}
-          </ol>
-        </details>
+    <article ref={ref} className="scroll-mt-16 border-b border-border py-10 last:border-b-0 lg:min-h-[40vh]">
+      {question && (
+        <h2
+          className={cn(
+            "max-w-3xl whitespace-pre-wrap border-l-[3px] border-you pl-4 font-display font-medium tracking-tight text-pretty",
+            question.content.length > 180 ? "text-lg leading-normal" : "text-2xl leading-snug",
+          )}
+        >
+          {question.content}
+        </h2>
+      )}
+
+      {answer && (
+        <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,42rem)_minmax(14rem,20rem)]">
+          <div className="min-w-0 pl-[19px]">
+            {answer.content ? (
+              <Answer
+                text={answer.content}
+                reveal={Boolean(answer.isNew)}
+                sources={new Set(answer.citations.map((citation) => citation.citationIndex))}
+                onCite={showSource}
+              />
+            ) : answer.status === "streaming" ? (
+              <p className="flex animate-rise items-center gap-3 text-muted-foreground">
+                <Trace /> Reading your notes
+              </p>
+            ) : (
+              answer.status !== "failed" && <p className="text-muted-foreground">No answer was generated.</p>
+            )}
+            {answer.status === "failed" && <p className="mt-2 text-sm text-destructive">This answer was interrupted.</p>}
+          </div>
+
+          {answer.citations.length > 0 && (
+            <aside aria-label="Sources" className={cn("pl-[19px] xl:pl-0", answer.isNew && "animate-rise [animation-delay:700ms]")}>
+              <ol className="space-y-1">
+                {answer.citations.map((citation) => (
+                  <li
+                    key={citation.citationIndex}
+                    ref={(element) => {
+                      if (element) sources.current.set(citation.citationIndex, element);
+                      else sources.current.delete(citation.citationIndex);
+                    }}
+                    className="rounded-lg"
+                  >
+                    <details className="group px-3 py-2">
+                      <summary className="flex min-h-9 list-none items-start gap-2.5 text-sm [&::-webkit-details-marker]:hidden">
+                        <span className="rounded-md bg-cortex/15 px-1.5 font-medium tabular-nums text-cortex">{citation.citationIndex}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block break-words font-medium text-source">{citation.documentTitle}</span>
+                          <span className="line-clamp-2 text-muted-foreground group-open:hidden">{citation.excerpt}</span>
+                        </span>
+                      </summary>
+                      <p className="mt-1 whitespace-pre-wrap pl-8 text-sm leading-relaxed">{citation.excerpt}</p>
+                      {citation.pageStart && (
+                        <p className="mt-1 pl-8 text-sm text-muted-foreground">
+                          Page {citation.pageStart}
+                          {citation.pageEnd && citation.pageEnd !== citation.pageStart ? ` to ${citation.pageEnd}` : ""}
+                        </p>
+                      )}
+                    </details>
+                  </li>
+                ))}
+              </ol>
+            </aside>
+          )}
+        </div>
       )}
     </article>
   );

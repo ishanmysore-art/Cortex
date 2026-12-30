@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { MessageScreen } from "@/components/app/message-screen";
 import { Button } from "@/components/ui/button";
 
 export default function RootError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
@@ -9,12 +10,8 @@ export default function RootError({ error, reset }: { error: Error & { digest?: 
   }, [error]);
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
-      <h1 className="text-xl font-semibold">Cortex needs a moment</h1>
-      <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
-        The request did not complete. Please try again.
-      </p>
-      <Button type="button" className="mt-6" onClick={reset}>Try again</Button>
-    </main>
+    <MessageScreen title="That didn’t work" action={<Button type="button" onClick={reset}>Try again</Button>}>
+      Cortex couldn&rsquo;t finish loading this page. Your notes are safe.
+    </MessageScreen>
   );
 }

@@ -12,14 +12,14 @@ export function SignupForm() {
   const [state, formAction, pending] = useActionState(signup, initialAuthState);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form action={formAction} className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
         <Label htmlFor="email">Email</Label>
         <Input
           id="email"
           name="email"
           type="email"
-          placeholder="you@berkeley.edu"
+          placeholder="you@example.com"
           required
           autoComplete="email"
         />
@@ -31,28 +31,29 @@ export function SignupForm() {
           id="password"
           name="password"
           type="password"
-          placeholder="At least 8 characters"
           required
           minLength={8}
           autoComplete="new-password"
+          aria-describedby="password-hint"
         />
+        <p id="password-hint" className="text-sm text-muted-foreground">At least 8 characters.</p>
       </div>
 
       {state.error && (
-        <p className="text-sm text-red-600">{state.error}</p>
+        <p role="alert" className="animate-pop text-sm text-destructive">{state.error}</p>
       )}
 
       {state.success && (
-        <p className="text-sm text-green-700">{state.success}</p>
+        <p role="status" className="animate-pop text-sm text-source">{state.success}</p>
       )}
 
-      <Button type="submit" disabled={pending} className="mt-2 w-full">
+      <Button type="submit" disabled={pending} size="lg" className="mt-1 w-full">
         {pending ? "Creating account…" : "Create account"}
       </Button>
 
-      <p className="text-center text-sm text-muted">
+      <p className="text-sm text-muted-foreground">
         Already have an account?{" "}
-        <Link href="/login" className="text-foreground underline-offset-4 hover:underline">
+        <Link href="/login" className="font-medium text-foreground underline underline-offset-4 hover:text-you">
           Sign in
         </Link>
       </p>

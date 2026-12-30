@@ -1,8 +1,10 @@
-import { DocumentUpload } from "@/components/app/document-upload";
+import { Library, type LibraryDocument } from "@/components/app/library";
+import { Page } from "@/components/app/page";
 import { createClient } from "@/lib/supabase/server";
-import { DocumentList } from "@/components/app/document-list";
 
-/** Chips shown per document. Enough to recognise the material, not a graph view. */
+export const metadata = { title: "Notes | Cortex" };
+
+/** Ideas shown per document. Enough to recognise the material, not a graph view. */
 const CONCEPTS_PER_DOCUMENT = 6;
 
 export default async function NotesPage() {
@@ -37,22 +39,18 @@ export default async function NotesPage() {
   }
 
   return (
-    <>
-      <header className="border-b border-border/60 px-6 py-5">
-        <h1 className="text-lg font-semibold tracking-tight">Notes</h1>
-      </header>
-
-      <main className="p-6 max-w-4xl mx-auto space-y-8">
-        <section>
-          <h2 className="text-sm font-medium text-muted-foreground mb-4">Upload New Document</h2>
-          <DocumentUpload />
-        </section>
-
-        <section>
-          <h2 className="text-sm font-medium text-muted-foreground mb-4">Your Documents</h2>
-          <DocumentList documents={documents ?? []} conceptsByDocument={conceptsByDocument} />
-        </section>
-      </main>
-    </>
+    <Page>
+      <Library
+        documents={((documents ?? []) as Array<Omit<LibraryDocument, "concepts">>).map((doc) => ({
+          id: doc.id,
+          title: doc.title,
+          file_type: doc.file_type,
+          status: doc.status,
+          created_at: doc.created_at,
+          extraction_error: doc.extraction_error,
+          concepts: conceptsByDocument[doc.id] ?? [],
+        }))}
+      />
+    </Page>
   );
 }
