@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Plus } from "lucide-react";
 import { Answer } from "@/components/app/answer";
+import { Inline, Prose } from "@/components/app/prose";
 import { Composer } from "@/components/app/composer";
 import { PastQuestions } from "@/components/app/past-questions";
 import { Trace } from "@/components/brand/trace";
@@ -278,7 +279,7 @@ function Turn({
             question.content.length > 180 ? "text-lg leading-normal" : "text-2xl leading-snug",
           )}
         >
-          {question.content}
+          <Inline text={question.content} />
         </h2>
       )}
 
@@ -319,10 +320,10 @@ function Turn({
                         <span className="rounded-md bg-cortex/15 px-1.5 font-medium tabular-nums text-cortex">{citation.citationIndex}</span>
                         <span className="min-w-0 flex-1">
                           <span className={cn("block break-words font-medium", isSaidTitle(citation.documentTitle) ? "text-you" : "text-source")}>{citation.documentTitle}</span>
-                          <span className="line-clamp-2 text-muted-foreground group-open:hidden">{citation.excerpt}</span>
+                          <span className="line-clamp-2 text-muted-foreground group-open:hidden"><Inline text={citation.excerpt} /></span>
                         </span>
                       </summary>
-                      <p className="mt-1 whitespace-pre-wrap pl-8 text-sm leading-relaxed">{citation.excerpt}</p>
+                      <Prose text={citation.excerpt} className="mt-1 space-y-2 pl-8 text-sm leading-relaxed" />
                       {citation.pageStart && (
                         <p className="mt-1 pl-8 text-sm text-muted-foreground">
                           Page {citation.pageStart}

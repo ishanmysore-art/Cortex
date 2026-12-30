@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Loads a compiled binary at run time, which bundling breaks.
+  serverExternalPackages: ["@napi-rs/canvas"],
   experimental: {
     viewTransition: true,
     serverActions: {

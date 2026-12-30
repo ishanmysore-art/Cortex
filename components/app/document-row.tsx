@@ -7,6 +7,7 @@ import { deleteDocument } from "@/app/actions/documents";
 import { Trace } from "@/components/brand/trace";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Inline } from "@/components/app/prose";
 import { cn } from "@/lib/utils";
 
 export type LibraryDocument = {
@@ -69,7 +70,7 @@ export function DocumentRow({ doc, isRetrying = false }: { doc: LibraryDocument;
         <p className="mt-1 text-sm text-muted-foreground">
           {TYPE_NAMES[doc.file_type] ?? doc.file_type}, added {formatDate(doc.created_at)}
         </p>
-        {doc.summary && <p className="mt-2 text-pretty text-[15px] leading-relaxed text-muted-foreground">{doc.summary}</p>}
+        {doc.summary && <p className="mt-2 text-pretty text-[15px] leading-relaxed text-muted-foreground"><Inline text={doc.summary} /></p>}
       </div>
       <div className="col-span-2 row-start-2 text-[15px] leading-relaxed empty:hidden md:col-span-1 md:col-start-2 md:row-start-1">
         {detail}

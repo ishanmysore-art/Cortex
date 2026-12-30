@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { Inline } from "@/components/app/prose";
 import type { SynthesisPoint } from "@/lib/folders/types";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +24,7 @@ export function Cited({
   return (
     <div>
       <p className={cn("text-pretty", className)}>
-        {text}{" "}
+        <Inline text={text} />{" "}
         {points.map((id) => {
           const source = sources.get(id);
           if (!source) return null;
@@ -48,7 +49,7 @@ export function Cited({
       <div id={panelId}>
         {shown && (
           <blockquote key={open} className="mt-3 animate-pop border-l-[3px] border-source bg-source/5 px-4 py-3 text-base leading-relaxed">
-            <p>&ldquo;{shown.point.quote}&rdquo;</p>
+            <p>&ldquo;<Inline text={shown.point.quote} />&rdquo;</p>
             <footer className="mt-1 text-sm">
               <a href={`#${shown.point.documentId}`} className="font-medium text-source underline-offset-4 hover:underline">
                 {shown.title}

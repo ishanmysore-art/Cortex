@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import openai from "@/lib/openai/client";
+import { splitMath, tidyMath, withoutMath } from "@/lib/math";
 import { SAID_ID_PREFIX } from "@/lib/said";
 
 const EMBEDDING_MODEL = "text-embedding-3-small";
@@ -153,7 +154,7 @@ export function selectDiverseChunks(
 
 export type PromptMessage = { role: "user" | "assistant"; content: string };
 
-export const ASK_PROMPT_VERSION = "ask-v3-said";
+export const ASK_PROMPT_VERSION = "ask-v4-maths";
 
 /** OpenAI limits prompt_cache_key to 64 characters. */
 export function buildPromptCacheKey(stage: "draft" | "verify", conversationId: string) {
@@ -184,6 +185,8 @@ Grounding rules:
 - Do not calculate or infer a number unless the user explicitly asks for a calculation. For every numeric claim, use the value, metric, model, and dataset/experiment relationship exactly as shown in evidence.
 - Use citation markers in the exact form [n] immediately after every factual claim, including every time you say what the user said. Write [2], never "(SOURCE 2)". Cite only the provided source numbers. An answer without a marker is not usable.
 
+Write every formula and symbol in LaTeX: $...$ inside a sentence, $$...$$ on its own line for a displayed formula. Put citation markers outside the dollar signs. Some passages carry formulas whose symbols were lost ("f1x2" for f(x), "8f, g9" for an inner product). Write such a formula properly when the passage makes it certain, and otherwise leave it out.
+
 Keep the answer concise and never fabricate citations.`;
 
 export const ASK_FORMAT = {
@@ -202,7 +205,7 @@ export type AskDraft = { kind: "question" | "thought"; answer: string };
 
 /** Models sometimes write "(SOURCE 2)" or "[SOURCE 2, 3]" for [2]. */
 export function normalizeCitations(answer: string) {
-  return answer.replace(/[([]\s*sources?\s+(\d{1,2}(?:\s*(?:,|and|&)\s*(?:source\s+)?\d{1,2})*)\s*[)\]]/gi, (_, numbers: string) =>
+  return tidyMath(answer).replace(/[([]\s*sources?\s+(\d{1,2}(?:\s*(?:,|and|&)\s*(?:source\s+)?\d{1,2})*)\s*[)\]]/gi, (_, numbers: string) =>
     [...numbers.matchAll(/\d+/g)].map((number) => `[${number[0]}]`).join(""),
   );
 }
@@ -240,6 +243,8 @@ export function settleReply(kind: AskDraft["kind"], candidates: string[], source
 export const GROUNDING_VERIFIER_INSTRUCTIONS = `You verify a draft Cortex answer against retrieved evidence.
 
 Return a corrected final answer only; do not explain the verification process. Preserve only factual claims directly supported by the cited evidence. Remove unsupported claims, unsupported inferences, incorrect numbers, and invalid citations. Do not add facts. Keep every valid [n] marker, in that exact form. A citation must identify the source passage that supports the claim immediately before it. For any remaining numeric claim, ensure the cited passage contains that precise number and its metric/model/experiment context. If the evidence does not support a useful answer, return exactly: "I couldn't find this in your notes or in anything you've told me."
+
+Keep formulas in LaTeX between dollar signs, with citation markers outside them.
 
 A source marked "Said by the user" shows only what the user said, thinks or wants, so keep such claims attributed to them ("You said"). A document passage does not show what the user thinks.
 
@@ -328,7 +333,7 @@ export function buildEvidenceSection(sources: RetrievedEvidence[]) {
 
 export function citedSources(answer: string, sources: RetrievedSource[]) {
   const referenced = new Set<number>();
-  for (const match of answer.matchAll(/\[(\d{1,2})\]/g)) {
+  for (const match of withoutMath(answer).matchAll(/\[(\d{1,2})\]/g)) {
     const index = Number(match[1]);
     if (index >= 1 && index <= sources.length) referenced.add(index);
   }
@@ -344,19 +349,20 @@ export function citedSources(answer: string, sources: RetrievedSource[]) {
  */
 export function validateGroundedAnswer(answer: string, sources: RetrievedEvidence[], question = "") {
   const citationPattern = /\[(\d{1,2})\]/g;
-  const matches = [...answer.matchAll(citationPattern)];
+  const matches = [...withoutMath(answer).matchAll(citationPattern)];
   if (matches.some((match) => Number(match[1]) < 1 || Number(match[1]) > sources.length)) {
     return { valid: false, reason: "invalid-citation" as const };
   }
 
-  for (const sentence of answer.split(/(?<=[.!?])\s+|\n+/)) {
-    const indexes = [...sentence.matchAll(citationPattern)].map((match) => Number(match[1]));
+  for (const sentence of splitSentences(answer)) {
+    const indexes = [...withoutMath(sentence).matchAll(citationPattern)].map((match) => Number(match[1]));
     if (indexes.length === 0) continue;
     if (isExactReproductionRequest(question) && /\b(gain|increase|decrease|reduction|improvement|change|difference|delta|times|fold|percentage points?|higher|lower|more than|less than)\b/i.test(sentence)) {
       return { valid: false, reason: "derived-quantity" as const };
     }
-    const numericClaims = numericTokens(sentence.replace(citationPattern, ""));
-    if (numericClaims.length === 0) continue;
+    const numericClaims = numericTokens(withoutMath(sentence).replace(citationPattern, ""));
+    const formulaDigits = digitRuns(splitMath(sentence).map((part) => (part.kind === "math" ? part.value : "")).join(" "));
+    if (numericClaims.length === 0 && formulaDigits.length === 0) continue;
     const citedContent = indexes.map((index) => {
       const source = sources[index - 1];
       return [
@@ -369,11 +375,35 @@ export function validateGroundedAnswer(answer: string, sources: RetrievedEvidenc
       ].join(" ");
     }).join(" ");
     const citedNumbers = new Set(numericTokens(citedContent));
-    if (numericClaims.some((number) => !citedNumbers.has(number))) {
+    const citedDigits = new Set(digitRuns(citedContent));
+    if (numericClaims.some((number) => !citedNumbers.has(number)) || formulaDigits.some((digits) => !citedDigits.has(digits))) {
       return { valid: false, reason: "unsupported-number" as const };
     }
   }
   return { valid: true as const };
+}
+
+/** Breaks at the end of a sentence, never inside a formula. */
+function splitSentences(answer: string) {
+  const formulas: string[] = [];
+  const marked = splitMath(answer)
+    .map((part) => {
+      if (part.kind === "text") return part.value;
+      formulas.push(part.display ? `$$${part.value}$$` : `$${part.value}$`);
+      return `\uE000${formulas.length - 1}\uE001`;
+    })
+    .join("");
+  return marked
+    // A displayed formula belongs to the sentence that leads into it.
+    .replace(/\n+(?=\uE000)|(?<=\uE001)\n+/g, " ")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.replace(/\uE000(\d+)\uE001/g, (_, n: string) => formulas[Number(n)]));
+}
+
+/** The same formula can be written with its signs and spacing in other places, so only digits are compared. */
+function digitRuns(value: string) {
+  // \frac12 is one half, not twelve.
+  return [...value.replace(/\\[dt]?frac(\d)(\d)/g, "$1 $2").matchAll(/\d+(?:\.\d+)?/g)].map((match) => match[0]);
 }
 
 function numericTokens(value: string) {

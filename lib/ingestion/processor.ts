@@ -62,6 +62,7 @@ export async function processClaimedIngestionJob(job: IngestionJob) {
       type: document.mime_type ?? blob.type,
     });
     const extracted = await extractDocumentFromFile(file);
+    await recordReading(supabase, document.user_id, extracted.usage ?? [], Date.now() - startedAt);
     if (!extracted.text.trim()) {
       throw new Error("No extractable text was found in this document.");
     }
@@ -233,6 +234,26 @@ export async function processClaimedIngestionJob(job: IngestionJob) {
 
     console.error("Ingestion job failed", { jobId: job.id, documentId: job.document_id, message });
     return { status: retry ? ("retry" as const) : ("failed" as const), documentId: job.document_id };
+  }
+}
+
+/** One entry per model, however many pages it read. */
+async function recordReading(
+  supabase: SupabaseClient,
+  userId: string,
+  usage: NonNullable<Awaited<ReturnType<typeof extractDocumentFromFile>>["usage"]>,
+  latencyMs: number,
+) {
+  for (const model of new Set(usage.map((entry) => entry.model))) {
+    const mine = usage.filter((entry) => entry.model === model);
+    await recordAiUsage(supabase, {
+      userId,
+      operation: "upload",
+      model,
+      inputTokens: mine.reduce((sum, entry) => sum + entry.inputTokens, 0),
+      outputTokens: mine.reduce((sum, entry) => sum + entry.outputTokens, 0),
+      latencyMs,
+    });
   }
 }
 

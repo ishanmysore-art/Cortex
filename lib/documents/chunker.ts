@@ -44,7 +44,7 @@ export function chunkTextWithMetadata(
 
     const commit = () => {
       if (current.length === 0) return;
-      const sourceContent = current.map((segment) => segment.content).join("\n\n").trim();
+      const sourceContent = joinSegments(current, normalized);
       const content = carry ? `${carry}\n\n${sourceContent}` : sourceContent;
       const start = current[0].start;
       const end = current[current.length - 1].end;
@@ -58,8 +58,7 @@ export function chunkTextWithMetadata(
         pageStart: pageRange?.start ?? null,
         pageEnd: pageRange?.end ?? null,
       });
-      const sourceTokens = enc.encode(sourceContent);
-      carry = enc.decode(sourceTokens.slice(Math.max(0, sourceTokens.length - overlapTokens))).trim();
+      carry = tailOf(current, normalized, enc, overlapTokens);
       current = [];
       currentTokens = 0;
     };
@@ -80,8 +79,38 @@ export function chunkTextWithMetadata(
   return chunks.filter((chunk) => chunk.content.length > 0);
 }
 
+/** Segments as they stood in the source, with its own breaks between them. */
+function joinSegments(segments: Segment[], source: string) {
+  return segments
+    .map((segment, n) => {
+      if (n === 0) return segment.content;
+      const gap = source.slice(segments[n - 1].end, segment.start);
+      return (/^\s+$/.test(gap) ? gap.replace(/\n{3,}/g, "\n\n") : " ") + segment.content;
+    })
+    .join("")
+    .trim();
+}
+
+/** What the next chunk repeats: whole trailing lines, or else words, but never part of a formula. */
+function tailOf(segments: Segment[], source: string, enc: ReturnType<typeof getEncoding>, maxTokens: number) {
+  let from = segments.length;
+  let tokens = 0;
+  while (from > 0) {
+    tokens += enc.encode(segments[from - 1].content).length;
+    if (tokens > maxTokens) break;
+    from--;
+  }
+  // A formula without the words that lead into it is a poor way to start.
+  while (from < segments.length && segments[from].content.startsWith("$$")) from++;
+  if (from < segments.length) return joinSegments(segments.slice(from), source);
+  const last = segments[segments.length - 1].content;
+  if (last.includes("$")) return "";
+  return enc.decode(enc.encode(last).slice(-maxTokens)).replace(/^\S*\s/, "").trim();
+}
+
 function splitSegments(text: string, enc: ReturnType<typeof getEncoding>, maxTokens: number): Segment[] {
-  const paragraphs = [...text.matchAll(/[^\n]+(?:\n+|$)/g)]
+  // A displayed formula can span lines and must stay whole.
+  const paragraphs = [...text.matchAll(/(?:\$\$[^$]{1,4000}\$\$|[^\n])+(?:\n+|$)/g)]
     .map((match) => ({ content: match[0].trim(), start: match.index ?? 0 }))
     .filter((segment) => segment.content.length > 0)
     .map((segment) => ({ ...segment, end: segment.start + segment.content.length }));
@@ -92,7 +121,7 @@ function splitSegments(text: string, enc: ReturnType<typeof getEncoding>, maxTok
 function splitOversizedSegment(segment: Segment, enc: ReturnType<typeof getEncoding>, maxTokens: number): Segment[] {
   if (enc.encode(segment.content).length <= maxTokens) return [segment];
 
-  const sentenceMatches = [...segment.content.matchAll(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g)];
+  const sentenceMatches = [...segment.content.matchAll(/[\s\S]+?(?:[.!?]+(?:\s+|$)|$)/g)];
   const sentences = sentenceMatches.length > 0
     ? sentenceMatches.map((match) => ({
         content: match[0].trim(),
