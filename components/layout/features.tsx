@@ -54,8 +54,8 @@ export function Features() {
         <div>
           <h2 className="font-display text-4xl font-semibold leading-tight tracking-tight">Answers you can check</h2>
           <p className="mt-4 max-w-md text-pretty text-lg leading-relaxed text-muted-foreground">
-            Every answer comes from your documents and points to the passage it used. If your notes don&rsquo;t say, Cortex
-            tells you so.
+            Every answer comes from your documents or from what you&rsquo;ve told Cortex, and points to the words it used. If
+            neither says, Cortex tells you so.
           </p>
         </div>
         <figure className="on-scroll">

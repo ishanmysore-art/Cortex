@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { NextResponse, after } from "next/server";
 import { raiseBeliefChecks, refreshInferences, syncMessageClaims } from "@/lib/claims";
-import { isOnlyAStatement, NOTED_REPLY } from "@/lib/claims/acknowledge";
+import { isOnlyAStatement } from "@/lib/claims/acknowledge";
 import { attachConceptAttribution } from "@/lib/concepts";
 import { refreshKnowledgeStates } from "@/lib/knowledge";
 import { refreshNotices } from "@/lib/notices";
@@ -10,10 +10,10 @@ import { recordAiUsage } from "@/lib/observability";
 import { recordObservations, type ObservationInput } from "@/lib/observations";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import {
+  ASK_FORMAT,
   ASK_INSTRUCTIONS,
   ASK_PROMPT_VERSION,
   GROUNDING_VERIFIER_INSTRUCTIONS,
-  NO_EVIDENCE_ANSWER,
   buildAskInput,
   buildPromptCacheKey,
   buildVerificationInput,
@@ -21,10 +21,14 @@ import {
   isComprehensiveDatasetQuery,
   isEvidenceAuditQuestion,
   mergeEvidenceSources,
+  normalizeCitations,
+  parseAskDraft,
   retrieveRelevantChunks,
-  validateGroundedAnswer,
+  settleReply,
   type PromptMessage,
 } from "@/lib/rag/retrieval";
+import { retrieveSaid } from "@/lib/rag/said";
+import { saysSomething } from "@/lib/said";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid, MAX_ASK_QUESTION_CHARS, validateTextInput } from "@/lib/validation";
 
@@ -107,7 +111,6 @@ export async function POST(request: Request) {
 
   // Explicit-claim extraction runs alongside the answer and never fails the
   // request: a missed claim is recoverable by restating it, a broken Ask is not.
-  // Only a plain statement with nothing found in the notes waits for it, below.
   const claimSync = syncMessageClaims(supabase, {
     userId: user.id,
     messageId: userMessage.id,
@@ -134,7 +137,7 @@ export async function POST(request: Request) {
   });
 
   let historyRows: Array<PromptMessage> = [];
-  let memoryRows: Array<{ content: string }> = [];
+  let said: Awaited<ReturnType<typeof retrieveSaid>> = [];
   let priorEvidenceRows: Array<{
     message_id: string;
     citation_index: number;
@@ -148,7 +151,7 @@ export async function POST(request: Request) {
   let retrieval: Awaited<ReturnType<typeof retrieveRelevantChunks>>;
   try {
     console.info("[ASK] retrieval started");
-    const [historyResult, memoryResult, retrievalResult] = await Promise.all([
+    const [historyResult, saidResult, retrievalResult] = await Promise.all([
       supabase
         .from("messages")
         .select("id, role, content")
@@ -156,17 +159,15 @@ export async function POST(request: Request) {
         .neq("id", userMessage.id)
         .order("created_at", { ascending: false })
         .limit(10),
-      supabase
-        .from("memories")
-        .select("content")
-        .eq("user_id", user.id)
-        .eq("status", "active")
-        .order("updated_at", { ascending: false })
-        .limit(8),
+      // The documents can still answer without it.
+      retrieveSaid(supabase, { id: userMessage.id, content: question }).catch((error) => {
+        console.error("[ASK] loading what the user said failed", error);
+        return [];
+      }),
       retrieveRelevantChunks(supabase, question, isComprehensiveDatasetQuery(question) ? 30 : 20),
     ]);
     historyRows = (historyResult.data ?? []) as PromptMessage[];
-    memoryRows = (memoryResult.data ?? []) as Array<{ content: string }>;
+    said = saidResult;
     retrieval = retrievalResult;
     if (isEvidenceAuditQuestion(question)) {
       const assistantMessageIds = (historyResult.data ?? [])
@@ -185,7 +186,7 @@ export async function POST(request: Request) {
         }
       }
     }
-    console.info("[ASK] retrieval complete", { sourceCount: retrieval.sources.length });
+    console.info("[ASK] retrieval complete", { sourceCount: retrieval.sources.length, saidCount: said.length });
   } catch (error) {
     console.error("[ASK ERROR] stage=retrieval", error);
     await persistFailedAssistantMessage(supabase, conversation.id, "I couldn't retrieve your notes for this question. Please try again.");
@@ -204,7 +205,6 @@ export async function POST(request: Request) {
   observations.push(questionObservation);
 
   const history = historyRows.reverse();
-  const memories = memoryRows.map((memory) => memory.content);
   const priorEvidence = priorEvidenceRows.map((row) => ({
     id: row.chunk_id ?? `message-citation:${row.message_id}:${row.citation_index}`,
     document_id: row.document_id ?? "",
@@ -216,10 +216,9 @@ export async function POST(request: Request) {
     page_start: row.page_start,
     page_end: row.page_end,
   }));
-  const evidenceSources = mergeEvidenceSources(retrieval.sources, priorEvidence);
+  const evidenceSources = [...mergeEvidenceSources(retrieval.sources, priorEvidence), ...said];
   const promptInput = buildAskInput({
     history,
-    memories,
     sources: evidenceSources,
     priorEvidence,
     question,
@@ -261,47 +260,37 @@ export async function POST(request: Request) {
       model,
       instructions: ASK_INSTRUCTIONS,
       input: promptInput,
+      text: { format: ASK_FORMAT },
       max_output_tokens: 1_200,
       prompt_cache_key: buildPromptCacheKey("draft", conversation.id),
       safety_identifier: hashUserId(user.id),
       store: false,
     });
-    const draft = draftResponse.output_text.trim();
-    console.info("[ASK] draft generation complete", { outputLength: draft.length });
+    const parsed = parseAskDraft(draftResponse.output_text);
+    const draft = parsed.answer;
+    // Plain wording settles it either way; the model decides the rest.
+    const kind = !saysSomething(question) ? "question" : isOnlyAStatement(question) ? "thought" : parsed.kind;
+    console.info("[ASK] draft generation complete", { kind, outputLength: draft.length });
     let candidate = draft;
-    try {
+    // A thought that connects to nothing has nothing to check.
+    if (kind === "question" || citedSources(draft, evidenceSources).length > 0) try {
       console.info("[ASK] verification started");
       verificationResponse = await openai.responses.create({
         model,
         instructions: GROUNDING_VERIFIER_INSTRUCTIONS,
-        input: buildVerificationInput({ draft, sources: evidenceSources, question }),
+        input: buildVerificationInput({ draft, sources: evidenceSources, question, kind }),
         max_output_tokens: 1_200,
         prompt_cache_key: buildPromptCacheKey("verify", conversation.id),
         safety_identifier: hashUserId(user.id),
         store: false,
       });
-      candidate = verificationResponse.output_text.trim() || draft;
+      candidate = normalizeCitations(verificationResponse.output_text.trim()) || draft;
       console.info("[ASK] verification complete", { outputLength: candidate.length });
     } catch (verificationError) {
       console.error("[ASK ERROR] stage=verification; using draft", verificationError);
     }
 
-    const candidateGrounding = validateGroundedAnswer(candidate, evidenceSources, question);
-    const draftGrounding = candidate === draft
-      ? candidateGrounding
-      : validateGroundedAnswer(draft, evidenceSources, question);
-    grounded = Boolean((candidate && candidateGrounding.valid) || (draft && draftGrounding.valid));
-    answer = candidate && candidateGrounding.valid
-      ? candidate
-      : draft && draftGrounding.valid
-        ? draft
-        : NO_EVIDENCE_ANSWER;
-    // Someone telling Cortex about themselves was not looking for evidence. Said
-    // only once it really has been recorded.
-    if (answer.includes(NO_EVIDENCE_ANSWER) && isOnlyAStatement(question)) {
-      const recorded = await claimSync;
-      if (recorded && recorded.claimsCreated + recorded.claimsReinforced > 0) answer = NOTED_REPLY;
-    }
+    ({ answer, grounded } = settleReply(kind, [candidate, draft], evidenceSources, question));
     citations = citedSources(answer, evidenceSources);
     console.info("[ASK] answer prepared", { answerLength: answer.length, citationCount: citations.length });
   } catch (error) {

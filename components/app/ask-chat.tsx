@@ -10,6 +10,7 @@ import { PastQuestions } from "@/components/app/past-questions";
 import { Trace } from "@/components/brand/trace";
 import { Button } from "@/components/ui/button";
 import { takeQuestion } from "@/lib/ask-handoff";
+import { isSaidTitle } from "@/lib/said";
 import { cn } from "@/lib/utils";
 import { scrollBehavior } from "@/lib/viz/motion";
 
@@ -212,10 +213,10 @@ export function AskChat({ initialConversationId, initialMessages, conversations,
         <div className="flex-1 px-4 pb-10 sm:px-8 lg:px-12">
           {turns.length === 0 ? (
             <div className="flex min-h-[45vh] max-w-2xl flex-col justify-end pb-4">
-              <h2 className="animate-rise font-display text-4xl font-semibold tracking-tight">Ask anything you&rsquo;ve written down</h2>
+              <h2 className="animate-rise font-display text-4xl font-semibold tracking-tight">Ask about anything you&rsquo;ve written or said</h2>
               <p className="mt-3 max-w-prose animate-rise text-pretty text-lg leading-relaxed text-muted-foreground [animation-delay:80ms]">
-                Answers come only from your documents, and show the passages they used. Goals and opinions you mention
-                along the way are kept in Your model.
+                Or say what you&rsquo;re thinking. Answers come only from your documents and what you&rsquo;ve told Cortex, and
+                show which. Goals and opinions you mention are also kept in Your model.
               </p>
             </div>
           ) : (
@@ -237,7 +238,7 @@ export function AskChat({ initialConversationId, initialMessages, conversations,
                 void ask(question);
               }}
               busy={isStreaming}
-              placeholder={turns.length > 0 ? "Ask a follow-up" : "What do my notes say about…"}
+              placeholder={turns.length > 0 ? "Ask a follow-up, or add a thought" : "Ask your notes, or just say what's on your mind"}
             />
             <p className="sr-only" aria-live="polite">{isStreaming ? "Reading your notes" : ""}</p>
           </div>
@@ -317,7 +318,7 @@ function Turn({
                       <summary className="flex min-h-9 list-none items-start gap-2.5 text-sm [&::-webkit-details-marker]:hidden">
                         <span className="rounded-md bg-cortex/15 px-1.5 font-medium tabular-nums text-cortex">{citation.citationIndex}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="block break-words font-medium text-source">{citation.documentTitle}</span>
+                          <span className={cn("block break-words font-medium", isSaidTitle(citation.documentTitle) ? "text-you" : "text-source")}>{citation.documentTitle}</span>
                           <span className="line-clamp-2 text-muted-foreground group-open:hidden">{citation.excerpt}</span>
                         </span>
                       </summary>
