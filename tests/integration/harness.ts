@@ -67,6 +67,10 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT ALL ON TABLES TO service_role;
+-- Functions too, and by name: REVOKE ... FROM PUBLIC does not undo these, so a
+-- migration that revokes only from PUBLIC leaves the function open to everyone.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
 `;
 
 export type TestDb = {
