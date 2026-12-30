@@ -9,12 +9,18 @@ import openai from "@/lib/openai/client";
 const DEFAULT_MODEL = "gpt-5.4";
 const MAX_THEMES = 6;
 const MAX_CONNECTIONS = 40;
+/** Generous: a statement is checked against these, so cutting one short can sink it. */
+const MAX_CITED = 12;
+/** Across the folder, so that a large one is still read and compared in one go. */
+const MAX_POINTS = 1_500;
+/** The provider refuses a schema that lists more than 1,000 values in all. */
+const MAX_LISTED = 900;
 
 const INSTRUCTIONS = `You read notes on every document in someone's folder and explain how the documents fit together.
 
-Documents are numbered D1, D2 and so on. What each one says is numbered P1, P2 and so on. Everything you write must rest on those points, listed in "points". Leave out anything you cannot support that way.
+Documents are numbered D1, D2 and so on. What each one says is numbered P1, P2 and so on. Everything you write must rest on those points, listed in "points". Every part of a sentence needs a point that says it: one uncited part gets the whole entry thrown away. So keep each entry to what a few points show, rather than listing everything the folder covers. Leave out anything you cannot support that way.
 
-"overview": two to four sentences, one entry each, that tell the reader what this material adds up to: its main conclusion, what supports it, and what is unsettled. Each entry must make sense if the others are removed, so never refer back with "that conclusion" or "this". Write about the subject, not about the folder or its documents. Good: "Recall was better after longer sleep, though caffeine was not controlled." Bad: "The folder contains documents about sleep."
+"overview": two to four entries of one sentence each, making one claim each, that tell the reader what this material adds up to: its main conclusion, what supports it, and what is unsettled. Each entry must make sense if the others are removed, so never refer back with "that conclusion" or "this". Write about the subject, not about the folder or its documents. Good: "Recall was better after longer sleep, though caffeine was not controlled." Bad: "The folder contains documents about sleep."
 
 "themes": up to ${MAX_THEMES} subjects that run through the folder. "title" is two to five plain words. "text" is one to three sentences bringing together what different documents say about it, including where they differ. Prefer themes that rest on more than one document.
 
@@ -32,10 +38,27 @@ const item = (properties: Record<string, unknown>) => ({
   type: "array",
   items: { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
 });
+/** Each document's first points, which are its main ones, when a folder has too many. */
+export function trimPoints(documents: DigestedDocument[], limit = MAX_POINTS): DigestedDocument[] {
+  if (numberPoints(documents).length <= limit) return documents;
+  const each = Math.max(1, Math.floor(limit / documents.length));
+  return documents.map((document) => ({ ...document, digest: { ...document.digest, points: document.digest.points.slice(0, each) } }));
+}
+
 /**
  * The numbers that exist are part of the schema. Asked only in words, the model
- * writes sentences where the point numbers belong.
+ * writes sentences where the point numbers belong. A large folder has too many
+ * to list, so there only their form is fixed and `groundSynthesis` drops any
+ * that do not exist.
  */
+function numberSchemas(documents: DigestedDocument[]) {
+  const pointIds = numberPoints(documents).map((point) => point.id);
+  const documentIds = documents.map((_, n) => `D${n + 1}`);
+  return pointIds.length + documentIds.length <= MAX_LISTED
+    ? { point: { type: "string", enum: pointIds }, document: { type: "string", enum: documentIds } }
+    : { point: { type: "string", pattern: "^P[1-9][0-9]{0,3}$" }, document: { type: "string", pattern: "^D[1-9][0-9]{0,2}$" } };
+}
+
 export const synthesisSchema = (documents: DigestedDocument[]) => ({
   type: "object",
   additionalProperties: false,
@@ -51,10 +74,7 @@ export const synthesisSchema = (documents: DigestedDocument[]) => ({
       text: { type: "string" },
     }),
   },
-  $defs: {
-    point: { type: "string", enum: numberPoints(documents).map((point) => point.id) },
-    document: { type: "string", enum: documents.map((_, n) => `D${n + 1}`) },
-  },
+  $defs: numberSchemas(documents),
 });
 
 export function numberPoints(documents: DigestedDocument[]): SynthesisPoint[] {
@@ -85,7 +105,7 @@ export function groundSynthesis(raw: unknown, documents: DigestedDocument[]): Sy
   };
   const read = (entry: Record<string, unknown> | null) => ({
     text: typeof entry?.text === "string" ? entry.text.trim() : "",
-    points: [...new Set((Array.isArray(entry?.points) ? entry.points : []).filter((id): id is string => all.has(id as string)))].slice(0, 6),
+    points: [...new Set((Array.isArray(entry?.points) ? entry.points : []).filter((id): id is string => all.has(id as string)))].slice(0, MAX_CITED),
   });
   const holds = (entry: { text: string; points: string[] }) => entry.text !== "" && entry.points.length > 0;
 
@@ -121,7 +141,8 @@ export function groundSynthesis(raw: unknown, documents: DigestedDocument[]): Sy
   };
 }
 
-export async function synthesizeDocuments(documents: DigestedDocument[]) {
+export async function synthesizeDocuments(all: DigestedDocument[]) {
+  const documents = trimPoints(all);
   if (numberPoints(documents).length === 0) throw new Error("None of the documents had a point to work from.");
   const model = process.env.OPENAI_SYNTHESIS_MODEL ?? DEFAULT_MODEL;
   const response = await openai.responses.create({

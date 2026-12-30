@@ -4,8 +4,8 @@ vi.mock("@/lib/openai/client", () => ({ default: {} }));
 
 import { findQuote, groundDigest, samplePassages } from "../lib/folders/digest";
 import { documentLabel, folderGraph } from "../lib/folders/graph";
-import { selectFolderFiles } from "../lib/folders/select";
-import { buildSynthesisInput, groundSynthesis, synthesisSchema } from "../lib/folders/synthesis";
+import { MAX_FOLDER_FILES, selectFolderFiles } from "../lib/folders/select";
+import { buildSynthesisInput, groundSynthesis, numberPoints, synthesisSchema, trimPoints } from "../lib/folders/synthesis";
 import { applyVerdicts } from "../lib/folders/verify";
 import { validateUpload } from "../lib/validation";
 import { fitGraph } from "../lib/viz/graph-layout";
@@ -91,6 +91,20 @@ describe("groundSynthesis", () => {
   it("only lets the model name points and documents that exist", () => {
     expect(synthesisSchema(documents).$defs.point.enum).toEqual(["P1", "P2", "P3", "P4", "P5", "P6"]);
     expect(synthesisSchema(documents).$defs.document.enum).toEqual(["D1", "D2", "D3"]);
+  });
+
+  it("fits a full folder into what the provider accepts", () => {
+    for (const count of [100, 188, MAX_FOLDER_FILES]) {
+      const folder = trimPoints(Array.from({ length: count }, (_, n) => document(`d${n}`, 8)));
+      expect(folder.every(({ digest }) => digest.points.length > 0)).toBe(true);
+      expect(numberPoints(folder).length).toBeLessThanOrEqual(1_500);
+      const defs = synthesisSchema(folder).$defs as Record<"point" | "document", { enum?: string[]; pattern?: string }>;
+      expect((defs.point.enum?.length ?? 0) + (defs.document.enum?.length ?? 0) + 4).toBeLessThanOrEqual(1_000);
+      const last = numberPoints(folder).at(-1)!.id;
+      expect(defs.point.enum?.includes(last) ?? new RegExp(defs.point.pattern!).test(last)).toBe(true);
+      expect(defs.document.enum?.includes(`D${count}`) ?? new RegExp(defs.document.pattern!).test(`D${count}`)).toBe(true);
+    }
+    expect(trimPoints(documents)).toBe(documents);
   });
 
   it("drops statements that rest on nothing real", () => {

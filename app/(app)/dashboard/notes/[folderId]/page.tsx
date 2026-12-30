@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 import type { LibraryDocument } from "@/components/app/document-row";
 import { FolderView } from "@/components/app/folder-view";
 import { Page } from "@/components/app/page";
-import { loadDocumentConcepts } from "@/lib/concepts/by-document";
-import { type FolderIdea, folderGraph } from "@/lib/folders/graph";
+import { type FolderIdea, folderGraph, ideasByDocument } from "@/lib/folders/graph";
 import type { Digest, FolderStatus, Synthesis } from "@/lib/folders/types";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/validation";
@@ -39,7 +38,7 @@ export default async function FolderPage({ params }: Props) {
   const documents = (rows ?? []) as unknown as Array<
     Omit<LibraryDocument, "concepts" | "summary"> & { document_digests: { digest: Digest } | null }
   >;
-  const concepts = await loadDocumentConcepts(supabase, documents.map((document) => document.id));
+  const concepts = ideasByDocument((ideas ?? []) as FolderIdea[]);
   const ready = documents.filter((document) => document.status === "ready");
 
   return (

@@ -18,6 +18,9 @@ import { cn } from "@/lib/utils";
 
 export type LibraryFolder = { id: string; name: string; detail: string; isUnfinished: boolean };
 
+/** The server takes no more than this. */
+const UPLOADS_A_MINUTE = 60;
+
 function describeSelection({ files, bytes, skipped }: FolderSelection<File>) {
   const size = bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   const left = [
@@ -26,6 +29,8 @@ function describeSelection({ files, bytes, skipped }: FolderSelection<File>) {
     skipped.empty > 0 && `${skipped.empty} empty`,
   ].filter(Boolean);
   return `Cortex will read ${files.length === 1 ? "1 document" : `all ${files.length} documents`} (${size}), then show what they say together and how they connect.${
+    files.length > UPLOADS_A_MINUTE ? ` Adding them takes at least ${Math.ceil(files.length / UPLOADS_A_MINUTE)} minutes, and reading them longer.` : ""
+  }${
     left.length > 0 ? ` Leaving out ${left.join(", ")}.` : ""
   }`;
 }
