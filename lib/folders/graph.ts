@@ -1,7 +1,18 @@
+import { CONCEPTS_PER_DOCUMENT, type DocumentConcept } from "@/lib/concepts/by-document";
 import type { ConceptGraph, GraphNode } from "@/lib/concepts/graph";
 import type { Synthesis } from "@/lib/folders/types";
 
 export type FolderIdea = { documentId: string; conceptId: string; label: string; mentions: number };
+
+/** Each document's main ideas. They arrive most mentioned first. */
+export function ideasByDocument(ideas: FolderIdea[]): Record<string, DocumentConcept[]> {
+  const byDocument: Record<string, DocumentConcept[]> = {};
+  for (const { documentId, conceptId, label, mentions } of ideas) {
+    const concepts = (byDocument[documentId] ??= []);
+    if (concepts.length < CONCEPTS_PER_DOCUMENT) concepts.push({ id: conceptId, label, mentionCount: mentions });
+  }
+  return byDocument;
+}
 
 /** "week 2/Sleep and memory.pdf" is "Sleep and memory" on the map. */
 export function documentLabel(title: string, max = 30) {

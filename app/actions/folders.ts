@@ -39,6 +39,9 @@ export async function retrySynthesis(id: string): Promise<{ error?: string }> {
   return {};
 }
 
+/** Few enough that the database finishes each well inside its time limit. */
+const DELETED_AT_ONCE = 25;
+
 /** Deletes a folder and every document in it. */
 export async function deleteFolder(id: string): Promise<{ error?: string }> {
   const opened = await openFolder(id);
@@ -47,10 +50,11 @@ export async function deleteFolder(id: string): Promise<{ error?: string }> {
 
   const { data: documents, error: listError } = await supabase.from("documents").select("id, title, file_path").eq("folder_id", id);
   if (listError) return { error: "Unable to delete this folder." };
-  if (documents.length > 0) {
+  for (let n = 0; n < documents.length; n += DELETED_AT_ONCE) {
+    const batch = documents.slice(n, n + DELETED_AT_ONCE);
     // Best effort, as for one document: a leftover file must not block this.
-    await supabase.storage.from("documents").remove(documents.map((document) => document.file_path));
-    const { error } = await supabase.from("documents").delete().eq("folder_id", id);
+    await supabase.storage.from("documents").remove(batch.map((document) => document.file_path));
+    const { error } = await supabase.from("documents").delete().in("id", batch.map((document) => document.id));
     if (error) {
       console.error("Failed to delete a folder's documents", error);
       return { error: "Unable to delete this folder." };

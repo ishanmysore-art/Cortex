@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { filterPalette, type PaletteItem } from "../lib/palette";
-import { layoutGraph } from "../lib/viz/graph-layout";
+import { fitGraph, layoutGraph } from "../lib/viz/graph-layout";
 import { oscillation, trajectory } from "../lib/viz/wilson-cowan";
 
 describe("wilson-cowan", () => {
@@ -38,6 +38,18 @@ describe("layoutGraph", () => {
       placed.slice(i + 1).filter((q) => Math.abs(p.x - q.x) < (p.w + q.w) / 2 - 2 && Math.abs(p.y - q.y) < (p.h + q.h) / 2 - 2),
     );
     expect(overlaps).toEqual([]);
+  });
+
+  it("spreads a large folder across the map, and keeps it on it", () => {
+    const size = { width: 1360, height: 550 };
+    const documents = Array.from({ length: 188 }, (_, n) => ({ id: `d${n}`, label: `lecture ${n}`, kind: "document" as const }));
+    const links = documents.flatMap((document, n) => [0, 1, 2, 3, 4].map((k) => ({ a: document.id, b: `n${(n * 7 + k * 5) % 26}`, weight: 1 })));
+    const kept = fitGraph([...documents, ...nodes], links, size);
+    const ids = new Set(kept.map((node) => node.id));
+    const placed = layoutGraph(kept, links.filter((link) => ids.has(link.a) && ids.has(link.b)), size);
+    const xs = placed.map((item) => item.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(size.width * 0.8);
+    expect(placed.every((item) => item.y - item.h / 2 >= 0 && item.y + item.h / 2 <= size.height)).toBe(true);
   });
 
   it("handles an empty map and a single idea", () => {

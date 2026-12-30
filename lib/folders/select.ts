@@ -1,6 +1,6 @@
 import { MAX_UPLOAD_BYTES } from "@/lib/validation";
 
-export const MAX_FOLDER_FILES = 100;
+export const MAX_FOLDER_FILES = 500;
 
 /** Never worth walking into: hidden folders, and other people's packages. */
 export const isIgnoredName = (name: string) => name.startsWith(".") || name === "node_modules" || name === "__MACOSX";

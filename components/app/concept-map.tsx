@@ -93,6 +93,8 @@ export function ConceptMap({
     surface.width = size.width * scale;
     surface.height = size.height * scale;
 
+    // Hundreds of lines at full strength run together into a solid block.
+    const thin = Math.min(1, Math.sqrt(120 / Math.max(edges.length, 1)));
     let colours = { line: "", signal: "", inferred: "" };
     const readColours = () => {
       const style = getComputedStyle(surface);
@@ -132,7 +134,7 @@ export function ConceptMap({
         const a = position.get(edge.a)!;
         const b = position.get(edge.b)!;
         const lit = focus.current === edge.a || focus.current === edge.b;
-        context!.globalAlpha = appear * (focus.current ? (lit ? 0.95 : 0.12) : 0.42);
+        context!.globalAlpha = appear * (focus.current ? (lit ? 0.95 : 0.12 * thin) : 0.42 * thin);
         const isInferred = edge.kind === "connection";
         if (isInferred && !focus.current) context!.globalAlpha = appear * 0.75;
         context!.strokeStyle = isInferred ? colours.inferred : lit ? colours.signal : colours.line;
