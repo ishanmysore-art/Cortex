@@ -9,15 +9,14 @@ export const metadata = { title: "Home | Cortex" };
 
 export default async function DashboardPage() {
   const supabase = await createClient();
-  const [graph, unmapped, documents, conversations, { notices }] = await Promise.all([
+  const [graph, unmapped, documents, conversations, { notices: pending }] = await Promise.all([
     loadConceptGraph(supabase),
     countUnmapped(supabase),
     supabase.from("documents").select("id", { count: "exact", head: true }),
     supabase.from("conversations").select("id, title").order("updated_at", { ascending: false }).limit(4),
-    listNotices(supabase),
+    listNotices(supabase, { kinds: ["belief_check"], responses: ["pending"] }),
   ]);
 
-  const pending = notices.filter((notice) => notice.kind === "belief_check" && notice.response === "pending");
   // As on the model page: only while there is still something to ask.
   const states = pending.length > 0 ? await listBeliefStates(supabase) : null;
   const open = pending.find((notice) => states?.get(notice.payload.claimId as string)?.state === "contested");

@@ -15,19 +15,27 @@ const COLUMNS =
  * Scoping comes from RLS; a user-scoped client is what makes this safe.
  * Dismissed notices are excluded by default — the point of a dismissal is not
  * seeing it again.
+ *
+ * Questions and patterns are asked for separately: a large folder raises over a
+ * hundred patterns at once, which would push a question past the limit.
  */
 export async function listNotices(
   supabase: SupabaseClient,
   {
+    kinds,
     responses = ["pending", "accepted"],
     limit = 20,
-  }: { responses?: NoticeResponse[]; limit?: number } = {},
+  }: { kinds: NoticeKind[]; responses?: NoticeResponse[]; limit?: number },
 ): Promise<{ notices: Notice[]; error?: string }> {
   const { data, error } = await supabase
     .from("notices")
     .select(COLUMNS)
+    .in("kind", kinds)
     .in("response", responses)
+    // Strongest first. Many are found in the same instant, so the id settles ties.
+    .order("payload->documentCount", { ascending: false, nullsFirst: false })
     .order("detected_at", { ascending: false })
+    .order("id")
     .limit(Math.min(Math.max(limit, 1), 100));
 
   if (error) {

@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { ChevronRight } from "lucide-react";
 import { ClaimList, type ClaimListItem } from "@/components/app/claim-list";
 import { KnowledgeStateList } from "@/components/app/knowledge-state-list";
 import { ModelTabs } from "@/components/app/model-tabs";
@@ -22,6 +23,8 @@ export const metadata = {
 
 /** Evidence entries shown per claim. Enough to justify it, not a full history. */
 const EVIDENCE_PER_CLAIM = 3;
+/** Patterns shown before the rest are folded away. */
+const PATTERNS_SHOWN = 5;
 
 function Section({
   title,
@@ -55,15 +58,16 @@ export default async function ModelPage() {
   const { states } = await listKnowledgeStates(supabase, { limit: 50 });
   const beliefStates = await listBeliefStates(supabase);
   const doubts = groupDoubts(claims, await listDoubtLinks(supabase));
-  const { notices: allNotices } = await listNotices(supabase);
+  const [{ notices: raised }, { notices: counted }] = await Promise.all([
+    listNotices(supabase, { kinds: ["belief_check"], responses: ["pending"] }),
+    listNotices(supabase, { kinds: ["concept_connection", "recurring_concept"] }),
+  ]);
   // A question is shown only while it is still open: answered, or settled by
   // something the user said since, it has nothing left to ask.
-  const notices = allNotices.filter(
-    (notice) =>
-      notice.kind !== "belief_check" ||
-      (notice.response === "pending" &&
-        beliefStates?.get(notice.payload.claimId as string)?.state === "contested"),
-  );
+  const notices = [
+    ...raised.filter((notice) => beliefStates?.get(notice.payload.claimId as string)?.state === "contested"),
+    ...counted,
+  ];
 
   // Recorded after the response, because "the user saw it" is a different fact
   // from "Cortex detected it" and only the pair makes a dismissal meaningful.
@@ -115,10 +119,20 @@ export default async function ModelPage() {
   const inferred = listed.filter((item) => isHeld(item) && item.assertedBy === "cortex");
   const closed = listed.filter((item) => !isHeld(item));
 
-  // Questions first: they are the only thing here waiting on the user.
-  const sortedNotices = [...notices].sort(
-    (a, b) => Number(b.kind === "belief_check") - Number(a.kind === "belief_check"),
-  );
+  const noticeItems = notices.map((notice) => ({
+    id: notice.id,
+    kind: notice.kind,
+    confidenceMethod: notice.confidenceMethod,
+    response: notice.response,
+    belief:
+      notice.kind === "belief_check"
+        ? { claimId: notice.payload.claimId as string, statement: notice.payload.statement as string }
+        : undefined,
+  }));
+  // Questions come first: they are the only thing here waiting on the user. What
+  // Cortex counted in their documents comes after what they think.
+  const questions = noticeItems.filter((notice) => notice.belief);
+  const patterns = noticeItems.filter((notice) => !notice.belief);
 
   return (
     <Page>
@@ -130,23 +144,9 @@ export default async function ModelPage() {
         </p>
         <ModelTabs current="Now" />
 
-        {sortedNotices.length > 0 && (
+        {questions.length > 0 && (
           <div className="mt-8">
-            <NoticeList
-              notices={sortedNotices.map((notice) => ({
-                id: notice.id,
-                kind: notice.kind,
-                confidenceMethod: notice.confidenceMethod,
-                response: notice.response,
-                belief:
-                  notice.kind === "belief_check"
-                    ? {
-                        claimId: notice.payload.claimId as string,
-                        statement: notice.payload.statement as string,
-                      }
-                    : undefined,
-              }))}
-            />
+            <NoticeList notices={questions} />
           </div>
         )}
 
@@ -166,6 +166,25 @@ export default async function ModelPage() {
         {closed.length > 0 && (
           <Section title="No longer current" description="Kept on purpose. See Over time for how each one changed.">
             <ClaimList claims={closed} />
+          </Section>
+        )}
+
+        {patterns.length > 0 && (
+          <Section
+            title="Patterns in your notes"
+            description="Ideas that keep coming up in your documents, or come up together. Strongest first."
+          >
+            <NoticeList notices={patterns.slice(0, PATTERNS_SHOWN)} />
+            {patterns.length > PATTERNS_SHOWN && (
+              <details className="group mt-3">
+                <summary className="-ml-1 inline-flex min-h-11 list-none items-center gap-1 rounded-md px-1 text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" aria-hidden />
+                  <span className="group-open:hidden">Show {patterns.length - PATTERNS_SHOWN} more</span>
+                  <span className="hidden group-open:inline">Show fewer</span>
+                </summary>
+                <NoticeList notices={patterns.slice(PATTERNS_SHOWN)} />
+              </details>
+            )}
           </Section>
         )}
 
