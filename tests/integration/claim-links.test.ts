@@ -396,3 +396,42 @@ describe("rollback", () => {
     }
   }, 120_000);
 });
+
+describe("a view that takes another's place", () => {
+  it("is stored as a link, closes the old view, and changes neither statement", async () => {
+    const old = await say(alice, "I think tests are a waste", "User thinks tests are a waste.", "2026-04-01T10:00:00Z", { claimType: "belief" });
+    const maybe = await say(alice, "maybe naps help", "User suspects naps help.", "2026-04-02T10:00:00Z", { claimType: "hypothesis" });
+    const next = await say(alice, "I was wrong, I think tests help", "User thinks tests help.", "2026-05-01T10:00:00Z", {
+      claimType: "belief", links: [{ target: old.claimId, relation: "revises" }],
+    });
+    const sure = await say(alice, "naps do help, like I said", "User thinks naps do help.", "2026-05-02T10:00:00Z", {
+      claimType: "belief", links: [{ target: maybe.claimId, relation: "settles" }],
+    });
+    const result = await states(alice);
+    expect(result.get(old.claimId)).toMatchObject({ state: "closed", closeReason: "revised" });
+    expect(result.get(maybe.claimId)).toMatchObject({ state: "closed", closeReason: "settled" });
+    expect([next, sure].map(({ claimId }) => result.get(claimId)?.state)).toEqual(["active", "active"]);
+    const { rows } = await db.sql.query<{ statement: string; status: string }>(
+      `SELECT statement, status FROM public.user_claims WHERE id=$1`, [old.claimId],
+    );
+    expect(rows).toEqual([{ statement: "User thinks tests are a waste.", status: "active" }]);
+  });
+
+  it("still refuses a relation nobody defined", async () => {
+    const { claimId } = await say(alice, "I love research", "User loves research.", "2026-04-01T10:00:00Z");
+    await expect(
+      say(alice, "I like tea", "User likes tea.", "2026-04-02T10:00:00Z", { links: [{ target: claimId, relation: "replaces" }] }),
+    ).rejects.toThrow(/claim_links_relation_check/);
+  });
+
+  // Last: it takes the new relations away for everything after it.
+  it("can be rolled back without losing a statement", async () => {
+    const old = await say(alice, "I think tests are a waste", "User thinks tests are a waste.", "2026-04-01T10:00:00Z", { claimType: "belief" });
+    await say(alice, "I was wrong, I think tests help", "User thinks tests help.", "2026-05-01T10:00:00Z", {
+      claimType: "belief", links: [{ target: old.claimId, relation: "revises" }],
+    });
+    await db.sql.exec(await readFile(path.resolve(__dirname, "../../supabase/rollbacks/20270101100000_belief_changes.sql"), "utf8"));
+    await db.sql.exec(`SET search_path = public, extensions;`);
+    expect([await count("user_claims"), await count("claim_links")]).toEqual([2, 0]);
+  });
+});

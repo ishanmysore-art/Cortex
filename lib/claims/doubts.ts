@@ -1,3 +1,5 @@
+import type { DoubtRelation } from "@/lib/claims/types";
+
 /**
  * Which statements to show as doubts about a belief, rather than on their own.
  *
@@ -7,7 +9,7 @@
 export type DoubtLink = {
   fromClaimId: string;
   toClaimId: string;
-  relation: "casts_doubt_on" | "contradicts";
+  relation: DoubtRelation;
 };
 
 export type Doubt = { claimId: string; relation: DoubtLink["relation"] };

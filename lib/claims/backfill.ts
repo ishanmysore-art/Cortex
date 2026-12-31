@@ -12,7 +12,7 @@ import { extractClaimCandidates } from "@/lib/claims/extractor";
 import { linkClaimCandidates } from "@/lib/claims/linker";
 import { fetchAll } from "@/lib/claims/queries";
 import { embedClaimCandidates } from "@/lib/claims/sync";
-import type { ClaimCandidate, ClaimType } from "@/lib/claims/types";
+import { doubtingClaimIds, type ClaimCandidate, type ClaimLinkRelation, type ClaimType } from "@/lib/claims/types";
 
 export type BackfillMessage = {
   id: string;
@@ -111,7 +111,7 @@ async function loadUser(supabase: SupabaseClient, userId: string) {
         .order("id")
         .range(from, to),
     ),
-    fetchAll<{ from_claim_id: string; relation: string; source_message_id: string | null }>((from, to) =>
+    fetchAll<{ from_claim_id: string; relation: ClaimLinkRelation; source_message_id: string | null }>((from, to) =>
       supabase
         .from("claim_links")
         .select("from_claim_id, relation, source_message_id")
@@ -156,7 +156,7 @@ async function loadUser(supabase: SupabaseClient, userId: string) {
           })),
       }),
     ),
-    doubting: new Set(links.filter((row) => row.relation !== "supports").map((row) => row.from_claim_id)),
+    doubting: doubtingClaimIds(links),
     linkedMessageIds: new Set(links.flatMap((row) => row.source_message_id ?? [])),
   };
 }

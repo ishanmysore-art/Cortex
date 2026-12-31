@@ -41,14 +41,59 @@ const STANCE_MARKERS: RegExp[] = [
   /\bi\s+(no longer|quit|gave up|stopped)\b/,
   /\bi\s+(don'?t|do not|never)\s+(want|think|believe|like|love|care|plan|intend|enjoy)\b/,
   // The same stances with an adverb: "I still believe X", "I really want X".
-  /\bi\s+(still|really|also|genuinely|honestly|truly|definitely)\s+(think|believe|feel|suspect|doubt|want|plan|intend|hope|prefer|like|love|care|enjoy)\b/,
+  /\bi\s+(still|really|also|genuinely|honestly|truly|definitely)\s+(think|believe|feel|suspect|doubt|wonder|want|plan|intend|hope|prefer|like|love|care|enjoy)\b/,
   // Doubt about one's own direction. "I'm wondering what X is" is a question.
   /\bi(?:'?m|\s+am)\s+(wondering\s+(whether|if)|questioning|doubting|having second thoughts|reconsidering|rethinking)\b/,
   /\bi\s+(might|may)\s+(quit|leave|stop|drop|give up)\b/,
   /\bi'?ve\s+(stopped|quit|left|given up|lost interest|dropped|changed my mind)\b/,
   // Explicit circumstances: "I work at Google".
   /\bi\s+(work|study)\s+(at|in|for|on|with)\b/,
+  // Changing one's mind: "I used to think X", "I've realised X", "I was wrong".
+  /\bi\s+(used to|now)\s+(think|believe|feel|suspect|want|love|like|care|prefer|enjoy)\b/,
+  /\bi(?:'?ve|\s+have)?\s+(?:now\s+|just\s+|finally\s+)?(reali[sz]ed|decided|concluded|changed my mind|come around)\b/,
+  /\bi\s+was\s+wrong\b/,
+  /\bi(?:'?m|\s+am)\s+(?:now\s+|more\s+|less\s+|almost\s+)?(sure|certain|confident|leaning)\b/,
 ];
+
+const OPENING = String.raw`^\W*(?:(?:but|so|and|or|ok|okay|hm+|well|oh|wait|ah|like|then)\b[\s,]*)*`;
+/** "maybe X": an idea offered as tentative, without an "I". */
+const TENTATIVE = new RegExp(`${OPENING}(maybe|perhaps|possibly|probably|i guess|i'm guessing|my guess)\\b`);
+/** "X, like I said": standing by one's own statement. "I told you to" is an order. */
+const INSISTING =
+  /\b(?:as|like) i (?:said|told you|mentioned)\b|\bi (?:did |already |just |literally )*(?:tell|told|say|said)(?: you)?(?: (?:that|this|it|so|already|before|earlier))*\W*$/;
+/** "turns out X": something newly concluded. */
+const CONCLUDING = new RegExp(`${OPENING}(?:it )?(?:turns|turned) out\\b|${OPENING}actually\\b|${OPENING}on second thought\\b`);
+/** Everything ahead of the statement itself is one of those openings. */
+const OPENED_BY = new RegExp(`${OPENING}(?:maybe|perhaps|possibly|probably|i guess|i'm guessing|my guess is|(?:it )?(?:turns|turned) out|actually|on second thought)?(?: that)?[\\s,]*$`);
+
+const plain = (text: string) => normalizeApostrophes(text).toLowerCase().trim();
+/** Asks something, or asks Cortex for something. */
+const isAsking = (text: string) => /\?\s*$/.test(text) || /^\W*(?:maybe|perhaps|actually)\W+(?:you|can|could|what|how|why|tell|show|explain|give|find)\b/.test(text);
+
+/** Whether a sentence offers an idea as tentative, however it is phrased. */
+export function isTentative(sentence: string): boolean {
+  return TENTATIVE.test(plain(sentence));
+}
+
+/**
+ * Whether a quote is the part of its sentence the user takes a stance on.
+ *
+ * "I" covers its sentence. "Turns out" and "maybe" cover only what they open: in
+ * "turns out tests help, they caught a bug", the bug is a fact, not a view.
+ */
+export function carriesStance(sentence: string, excerpt: string): boolean {
+  const [whole, quote] = [plain(sentence), plain(excerpt)];
+  if (STANCE_MARKERS.some((pattern) => pattern.test(whole)) || hasStanceMarker(excerpt)) return true;
+  const before = whole.slice(0, Math.max(whole.indexOf(quote), 0));
+  return before.trim() === "" || OPENED_BY.test(before);
+}
+
+/** Words that say a view has changed. Without them a new view is only another view. */
+const REVISING =
+  /\bused to (?:think|believe|feel|want|love|like|care|prefer|suspect|say)\b|\bchanged my mind\b|\bi was wrong\b|\bi(?:'ve| have)? (?:now |just |finally )?(?:reali[sz]ed|come around)\b|\b(?:turns|turned) out\b|^\W*(?:(?:but|so|and|oh|wait|ok|okay|well|no)\b[\s,]*)*actually\b|\bon second thought\b|\bi now (?:think|believe|want|prefer|feel|suspect)\b|\bi no longer (?:think|believe|want|prefer|feel|suspect)\b|\b(?:don't|do not) (?:think|believe|want|prefer)\b.*\b(?:anymore|any more)\b|\binstead of\b|\bnot .{1,80}\b(?:anymore|any more|after all)\b/;
+export function saysViewChanged(sentence: string): boolean {
+  return REVISING.test(plain(sentence));
+}
 
 /**
  * Markers that the sentence is relaying someone else's position. Their presence
@@ -92,8 +137,10 @@ export function normalizeApostrophes(text: string): string {
 }
 
 export function hasStanceMarker(sentence: string): boolean {
-  const normalized = normalizeApostrophes(sentence).toLowerCase();
-  return STANCE_MARKERS.some((pattern) => pattern.test(normalized));
+  const normalized = plain(sentence);
+  if (STANCE_MARKERS.some((pattern) => pattern.test(normalized))) return true;
+  // These carry no "I" of their own, so a question must not slip through.
+  return !isAsking(normalized) && [TENTATIVE, INSISTING, CONCLUDING].some((pattern) => pattern.test(normalized));
 }
 
 export function hasReportedSpeechMarker(sentence: string): boolean {
@@ -133,7 +180,8 @@ const FRAME_WORDS = new Set(
     "think thinks thinking believe believes feel feels want wants wanting like likes prefer prefers " +
     "interested interest interests curious trying try tries understand understanding working work works " +
     "goal goals plan plans planning hope hopes intend intends care cares wonder wonders suspect suspects sure " +
-    "say says said tell told get getting go going make apply applying applied anymore more very really just own"
+    "say says said tell told get getting go going make apply applying applied anymore more very really just own " +
+    "dont doesnt didnt isnt arent wasnt werent cant wont wouldnt couldnt shouldnt havent hasnt hadnt keep keeps still now"
   ).split(" "),
 );
 
@@ -154,17 +202,44 @@ export function contentStems(text: string): Set<string> {
 const NEGATED = /\b(not|no|never|cannot|without)\b|n't\b/;
 
 /**
+ * The same word, once a slip of the keys is put right. People type "strethces"
+ * and the restatement says "stretches"; that is not a new subject.
+ */
+function sameWordMistyped(a: string, b: string): boolean {
+  if (a[0] !== b[0] || Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length && [...a].sort().join("") === [...b].sort().join("")) return true;
+  let start = 0;
+  while (start < a.length && a[start] === b[start]) start += 1;
+  let end = 0;
+  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end += 1;
+  return Math.max(a.length, b.length) - start - end <= 1;
+}
+
+/**
  * Whether a statement only restates what the user said.
  *
  * Every subject word must come from the user's sentence, and a negation there
  * must survive. "User needs more guidance" is not a restatement of "I'm not sure
  * research is for me".
+ *
+ * A sentence that gives an old view and a new one ("I no longer think X, I think
+ * Y") is negated in one half only, so there the half that was quoted decides.
  */
-export function isStatementGrounded(statement: string, sentence: string): boolean {
-  const said = contentStems(sentence);
-  if ([...contentStems(statement)].some((word) => !said.has(word))) return false;
-  const negated = (text: string) => NEGATED.test(normalizeApostrophes(text).toLowerCase());
-  return negated(statement) === negated(sentence);
+export function isStatementGrounded(statement: string, sentence: string, excerpt?: string): boolean {
+  const said = [...contentStems(sentence)];
+  if ([...contentStems(statement)].some((word) => !said.some((other) => other === word || sameWordMistyped(word, other)))) {
+    return false;
+  }
+  const negated = (text: string) => NEGATED.test(plain(text));
+  const half = excerpt && saysViewChanged(sentence) ? clauseHolding(sentence, excerpt) : null;
+  return negated(statement) === negated(half ?? sentence);
+}
+
+/** The clause an excerpt opens, if it starts where a clause does. */
+function clauseHolding(sentence: string, excerpt: string): string | null {
+  const start = sentence.indexOf(excerpt);
+  if (start <= 0 || !/(?:[,;:]|\b(?:but|and|now|so)\b|[-\u2013\u2014])\s*$/i.test(sentence.slice(0, start))) return null;
+  return excerpt;
 }
 
 const MONTHS = [

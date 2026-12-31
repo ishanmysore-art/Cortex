@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { ClaimList, type ClaimListItem } from "@/components/app/claim-list";
 import { KnowledgeStateList } from "@/components/app/knowledge-state-list";
+import { ModelTabs } from "@/components/app/model-tabs";
 import { NoticeList } from "@/components/app/notice-list";
 import { Page } from "@/components/app/page";
 import {
@@ -127,6 +128,7 @@ export default async function ModelPage() {
           What you&rsquo;ve told Cortex you want, think and care about, in your words. If something is wrong or has
           changed, say so here.
         </p>
+        <ModelTabs current="Now" />
 
         {sortedNotices.length > 0 && (
           <div className="mt-8">
@@ -162,7 +164,7 @@ export default async function ModelPage() {
         )}
 
         {closed.length > 0 && (
-          <Section title="What has changed" description="Kept on purpose. How your thinking moved is part of the record.">
+          <Section title="No longer current" description="Kept on purpose. See Over time for how each one changed.">
             <ClaimList claims={closed} />
           </Section>
         )}

@@ -93,10 +93,40 @@ export type RawClaimCandidate = {
   trueTimeText?: string | null;
 };
 
+/** How a statement bears on one made earlier. */
+export type ClaimLinkRelation =
+  | "supports"
+  | "casts_doubt_on"
+  | "contradicts"
+  /** The person now holds a different view in its place. */
+  | "revises"
+  /** The person became sure of something tentative, or answered a question. */
+  | "settles";
+
+export type DoubtRelation = Extract<ClaimLinkRelation, "casts_doubt_on" | "contradicts">;
+export type ReplacingRelation = Extract<ClaimLinkRelation, "revises" | "settles">;
+
+export const isDoubt = (relation: ClaimLinkRelation): relation is DoubtRelation =>
+  relation === "casts_doubt_on" || relation === "contradicts";
+export const isReplacing = (relation: ClaimLinkRelation): relation is ReplacingRelation =>
+  relation === "revises" || relation === "settles";
+
+/**
+ * Statements that exist only to doubt another ("I'm done with research"). They
+ * are evidence, not views of their own. One that also takes an earlier view's
+ * place is a view.
+ */
+export function doubtingClaimIds(links: Array<{ from_claim_id: string; relation: ClaimLinkRelation }>): Set<string> {
+  const replacing = new Set(links.filter((link) => isReplacing(link.relation)).map((link) => link.from_claim_id));
+  return new Set(
+    links.filter((link) => isDoubt(link.relation) && !replacing.has(link.from_claim_id)).map((link) => link.from_claim_id),
+  );
+}
+
 /** A checked link from a new statement to a belief stated earlier. */
 export type ClaimLinkCandidate = {
   targetClaimId: string;
-  relation: "supports" | "casts_doubt_on" | "contradicts";
+  relation: ClaimLinkRelation;
   excerpt: string;
   charStart: number;
   charEnd: number;

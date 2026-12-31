@@ -28,7 +28,7 @@ import {
   settleReply,
   type PromptMessage,
 } from "@/lib/rag/retrieval";
-import { retrieveSaid } from "@/lib/rag/said";
+import { retrieveChanges, retrieveSaid } from "@/lib/rag/said";
 import { saysSomething } from "@/lib/said";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid, MAX_ASK_QUESTION_CHARS, validateTextInput } from "@/lib/validation";
@@ -156,7 +156,7 @@ export async function POST(request: Request) {
   let retrieval: Awaited<ReturnType<typeof retrieveRelevantChunks>>;
   try {
     console.info("[ASK] retrieval started");
-    const [historyResult, saidResult, retrievalResult] = await Promise.all([
+    const [historyResult, changes, saidResult, retrievalResult] = await Promise.all([
       supabase
         .from("messages")
         .select("id, role, content")
@@ -164,6 +164,10 @@ export async function POST(request: Request) {
         .neq("id", userMessage.id)
         .order("created_at", { ascending: false })
         .limit(10),
+      retrieveChanges(supabase, question).catch((error) => {
+        console.error("[ASK] loading how their view changed failed", error);
+        return [];
+      }),
       // The documents can still answer without it.
       retrieveSaid(supabase, { id: userMessage.id, content: question }).catch((error) => {
         console.error("[ASK] loading what the user said failed", error);
@@ -172,7 +176,8 @@ export async function POST(request: Request) {
       retrieveRelevantChunks(supabase, question, isComprehensiveDatasetQuery(question) ? 30 : 20),
     ]);
     historyRows = (historyResult.data ?? []) as PromptMessage[];
-    said = saidResult;
+    // Ahead of the single statements they are made of.
+    said = [...changes, ...saidResult];
     retrieval = retrievalResult;
     if (isEvidenceAuditQuestion(question)) {
       const assistantMessageIds = (historyResult.data ?? [])

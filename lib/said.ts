@@ -4,8 +4,10 @@ const SAID_PREFIX = "You, ";
 /** Keeps these apart from document passages, whose ids are chunk ids. */
 export const SAID_ID_PREFIX = "said:";
 
-export const saidTitle = (at: string) =>
-  `${SAID_PREFIX}${new Date(at).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" })}`;
+export const saidDate = (at: string) =>
+  new Date(at).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+
+export const saidTitle = (at: string) => `${SAID_PREFIX}${saidDate(at)}`;
 
 /** Whether a stored source title names the user rather than a document. */
 export const isSaidTitle = (title: string) => /^You, [A-Z][a-z]+ \d{1,2}, \d{4}$/.test(title);

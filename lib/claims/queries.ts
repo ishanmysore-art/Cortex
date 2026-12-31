@@ -5,16 +5,18 @@ import {
   deriveBeliefStates,
   type BeliefState,
   type ConfirmationRow,
-  type EvidenceRow,
-  type LinkRow,
 } from "@/lib/claims/belief-state";
 import type { DoubtLink } from "@/lib/claims/doubts";
+import { statedReason, type HistoryRows, type Thread } from "@/lib/claims/history";
 import type { PriorBelief } from "@/lib/claims/linker";
-import type {
-  ClaimEvidenceRecord,
-  ClaimStatus,
-  ClaimType,
-  UserClaim,
+import {
+  doubtingClaimIds,
+  isDoubt,
+  type ClaimEvidenceRecord,
+  type ClaimLinkRelation,
+  type ClaimStatus,
+  type ClaimType,
+  type UserClaim,
 } from "@/lib/claims/types";
 
 const CLAIM_COLUMNS =
@@ -131,61 +133,89 @@ export async function fetchAll<T>(
 }
 
 /**
- * Derives the state of each of the signed-in user's beliefs. RLS scopes every
- * read. On failure returns null rather than a guess.
+ * Everything the user's beliefs and their history are derived from. RLS scopes
+ * every read. Throws rather than return part of it.
+ */
+export async function loadHistoryRows(supabase: SupabaseClient): Promise<HistoryRows> {
+  const [claims, evidence, links, confirmations] = await Promise.all([
+    fetchAll<{ id: string; claim_type: ClaimType; status: string; statement: string; asserted_by: "user" | "cortex" }>((from, to) =>
+      supabase.from("user_claims").select("id, claim_type, status, statement, asserted_by").order("id").range(from, to),
+    ),
+    fetchAll<HistoryRows["evidence"][number]>((from, to) =>
+      supabase
+        .from("claim_evidence")
+        .select("claim_id, observation_id, occurred_at, true_time_text, excerpt, source_message_id, observations(context)")
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll<HistoryRows["links"][number]>((from, to) =>
+      supabase
+        .from("claim_links")
+        .select(
+          "from_claim_id, to_claim_id, relation, observation_id, occurred_at, excerpt, action_excerpt, source_message_id, observations(context)",
+        )
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll<ConfirmationRow>((from, to) =>
+      supabase
+        .from("observations")
+        .select("source_id, event_type, occurred_at")
+        .in("event_type", Object.keys(CONFIRMATION_EVENTS))
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  return {
+    claims: claims.map((row) => ({
+      id: row.id,
+      claimType: row.claim_type,
+      status: row.status,
+      statement: row.statement,
+      assertedBy: row.asserted_by,
+    })),
+    evidence,
+    links,
+    confirmations,
+  };
+}
+
+/**
+ * Derives the state of each of the signed-in user's beliefs. On failure returns
+ * null rather than a guess.
  */
 export async function listBeliefStates(
   supabase: SupabaseClient,
   asOf: string = new Date().toISOString(),
 ): Promise<Map<string, BeliefState> | null> {
   try {
-    const [claims, evidence, links, confirmations] = await Promise.all([
-      fetchAll<{ id: string; claim_type: ClaimType; status: string; statement: string }>((from, to) =>
-        supabase.from("user_claims").select("id, claim_type, status, statement").order("id").range(from, to),
-      ),
-      fetchAll<EvidenceRow>((from, to) =>
-        supabase
-          .from("claim_evidence")
-          .select("claim_id, observation_id, occurred_at, true_time_text, observations(context)")
-          .order("id")
-          .range(from, to),
-      ),
-      fetchAll<LinkRow>((from, to) =>
-        supabase
-          .from("claim_links")
-          .select(
-            "from_claim_id, to_claim_id, relation, observation_id, occurred_at, excerpt, action_excerpt, observations(context)",
-          )
-          .order("id")
-          .range(from, to),
-      ),
-      fetchAll<ConfirmationRow>((from, to) =>
-        supabase
-          .from("observations")
-          .select("source_id, event_type, occurred_at")
-          .in("event_type", Object.keys(CONFIRMATION_EVENTS))
-          .order("id")
-          .range(from, to),
-      ),
-    ]);
-    return deriveBeliefStates(
-      {
-        claims: claims.map((row) => ({
-          id: row.id,
-          claimType: row.claim_type,
-          status: row.status,
-          statement: row.statement,
-        })),
-        evidence,
-        links,
-        confirmations,
-      },
-      asOf,
-    );
+    return deriveBeliefStates(await loadHistoryRows(supabase), asOf);
   } catch (error) {
     console.error("[claims] belief state failed:", error);
     return null;
   }
+}
+
+/** The reasons the user gave, by message. Missing ones are simply not shown. */
+export async function loadStatedReasons(supabase: SupabaseClient, threads: Thread[]): Promise<Map<string, string>> {
+  const ids = [
+    ...new Set(
+      threads.flatMap((thread) =>
+        thread.steps.flatMap((step) => (step.messageId && step.kind !== "first" && step.kind !== "again" ? [step.messageId] : [])),
+      ),
+    ),
+  ];
+  const reasons = new Map<string, string>();
+  // In batches, because the ids travel in the address of the request.
+  for (let n = 0; n < ids.length; n += 100) {
+    const { data, error } = await supabase.from("messages").select("id, content").in("id", ids.slice(n, n + 100));
+    if (error) console.error("[claims] reasons lookup failed:", error.message);
+    for (const row of (data ?? []) as Array<{ id: string; content: string }>) {
+      const reason = statedReason(row.content);
+      if (reason) reasons.set(row.id, reason);
+    }
+  }
+  return reasons;
 }
 
 /**
@@ -197,20 +227,20 @@ export async function listDoubtLinks(supabase: SupabaseClient): Promise<DoubtLin
     const rows = await fetchAll<{
       from_claim_id: string;
       to_claim_id: string;
-      relation: DoubtLink["relation"];
+      relation: ClaimLinkRelation;
     }>((from, to) =>
       supabase
         .from("claim_links")
         .select("from_claim_id, to_claim_id, relation")
-        .neq("relation", "supports")
         .order("id")
         .range(from, to),
     );
-    return rows.map((row) => ({
-      fromClaimId: row.from_claim_id,
-      toClaimId: row.to_claim_id,
-      relation: row.relation,
-    }));
+    const doubting = doubtingClaimIds(rows);
+    return rows.flatMap((row) =>
+      isDoubt(row.relation) && doubting.has(row.from_claim_id)
+        ? [{ fromClaimId: row.from_claim_id, toClaimId: row.to_claim_id, relation: row.relation }]
+        : [],
+    );
   } catch (error) {
     console.error("[claims] doubt links failed:", error);
     return [];
@@ -222,15 +252,11 @@ export async function listDoubtLinks(supabase: SupabaseClient): Promise<DoubtLin
  * that exist to doubt another are evidence, not beliefs, so they are left out.
  */
 export async function listPriorBeliefs(supabase: SupabaseClient): Promise<PriorBelief[]> {
-  const doubting = await fetchAll<{ from_claim_id: string }>((from, to) =>
-    supabase
-      .from("claim_links")
-      .select("from_claim_id")
-      .neq("relation", "supports")
-      .order("id")
-      .range(from, to),
+  const excluded = doubtingClaimIds(
+    await fetchAll<{ from_claim_id: string; relation: ClaimLinkRelation }>((from, to) =>
+      supabase.from("claim_links").select("from_claim_id, relation").order("id").range(from, to),
+    ),
   );
-  const excluded = new Set(doubting.map((row) => row.from_claim_id));
   const claims = await fetchAll<{ id: string; claim_type: ClaimType; statement: string }>((from, to) =>
     supabase
       .from("user_claims")
