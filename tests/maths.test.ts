@@ -95,12 +95,7 @@ describe("readPage", () => {
     create.mockReset().mockResolvedValueOnce(reply("Let $\\frac{1$.")).mockResolvedValueOnce(reply("Let $\\frac12$."));
     const reading = await readPage(draw);
     expect(reading?.text).toBe("Let $\\frac12$.");
-    expect(reading?.usage.map((entry) => entry.model)).toEqual(["gpt-5.4-mini", "gpt-5.4"]);
-  });
-
-  it("gives handwriting to the careful model straight away", async () => {
-    create.mockReset().mockResolvedValueOnce(reply("Let $x=1$."));
-    expect((await readPage(draw, true))?.usage.map((entry) => entry.model)).toEqual(["gpt-5.4"]);
+    expect(reading?.usage.map((entry) => entry.model)).toEqual(["gpt-6-luna", "gpt-6.1-terra"]);
   });
 
   it("gives an empty page no text, an unusable reading null, and lets an outage through", async () => {

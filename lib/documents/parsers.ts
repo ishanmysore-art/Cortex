@@ -63,7 +63,7 @@ async function extractDocumentFromPDF(file: File): Promise<ExtractedDocument> {
     const texts = await Promise.all(
       carried.map(async (entry) => {
         if (!pictured.has(entry)) return joinLines(entry.text);
-        const reading = await readPage(() => drawPage(entry.page, new CanvasFactory()), entry.text.trim().length < MIN_PAGE_CHARS);
+        const reading = await readPage(() => drawPage(entry.page, new CanvasFactory()));
         if (reading) usage.push(...reading.usage);
         return reading ? reading.text : joinLines(entry.text);
       }),
